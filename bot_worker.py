@@ -250,7 +250,19 @@ class WorkerConfig:
     pickup_category: str = "VEHICLE"
     pickup_purch_cons: str = "PURCHASE"
     pickup_grid_columns: List[str] = field(
-        default_factory=lambda: ["Rego", "Year", "Make", "Model", "Style", "Colour", "Price", "VIN"]
+        default_factory=lambda: [
+            "Rego",
+            "Year",
+            "Make",
+            "Model",
+            "Style",
+            "Colour",
+            "Price",
+            "TransportCost",
+            "ArrivalInstructions",
+            "UnregisteredCode",
+            "VIN",
+        ]
     )
 
     # PPSR-B2G Playwright
@@ -273,8 +285,11 @@ class WorkerConfig:
         alert_raw = get("ALERT_EMAIL_TO", "accounts@valleyauctions.com.au")
         alert_list = [addr.strip() for addr in alert_raw.split(",") if addr.strip()]
 
-        grid_cols_raw = get("PICKUP_GRID_COLUMNS", "Rego,Year,Make,Model,Style,Colour,Price,VIN")
+        default_grid_cols = "Rego,Year,Make,Model,Style,Colour,Price,TransportCost,ArrivalInstructions,UnregisteredCode,VIN"
+        grid_cols_raw = get("PICKUP_GRID_COLUMNS", default_grid_cols)
         grid_cols = [c.strip() for c in grid_cols_raw.split(",") if c.strip()]
+        if grid_cols == ["Rego", "Year", "Make", "Model", "Style", "Colour", "Price", "VIN"]:
+            grid_cols = default_grid_cols.split(",")
 
         vendor_map_path = Path(get("VENDOR_MAP_FILE", "")).expanduser() if get("VENDOR_MAP_FILE") else None
         ui_sel_path = Path(get("UI_SELECTORS_FILE", "")).expanduser() if get("UI_SELECTORS_FILE") else None
@@ -2457,11 +2472,17 @@ class CarsPlusDriver:
 
         # Switch to Vehicle Details tab (VB6 SSTabCtlWndClass shifts active tab's ApexGrid onscreen)
         grid = self._switch_to_vehicle_details_tab(pickups_win)
-        grid.set_focus()
-        rect = grid.rectangle()
-        # Click inside first data row (below column header)
-        grid.click_input(coords=(min(60, max(10, rect.width() // 8)), min(40, max(24, rect.height() // 6))))
-        self._pause(0.5)
+        g_wrapper = grid.wrapper_object() if hasattr(grid, "wrapper_object") else grid
+        grect = g_wrapper.rectangle()
+
+        from pywinauto import keyboard as pwa_keyboard  # type: ignore[import-not-found]
+        from pywinauto import mouse as pwa_mouse  # type: ignore[import-not-found]
+
+        # Click Row 1, Column 1 (Rego): clear ~38px row-selector column and ~32px column header
+        first_cell_x = grect.left + 65
+        first_cell_y = grect.top + 42
+        pwa_mouse.click(button="left", coords=(first_cell_x, first_cell_y))
+        self._pause(0.6)
 
         field_values = {
             "Rego": vehicle.rego,
@@ -2471,16 +2492,24 @@ class CarsPlusDriver:
             "Style": vehicle.style,
             "Colour": vehicle.colour,
             "Price": vehicle.price,
+            "TransportCost": "",
+            "ArrivalInstructions": "",
+            "UnregisteredCode": "",
             "VIN": vehicle.vin,
         }
+        LOGGER.info("Populating Vehicle Details grid row 1 across columns: %s", self.config.pickup_grid_columns)
         for idx, col_name in enumerate(self.config.pickup_grid_columns):
             val = field_values.get(col_name, "")
             if val:
-                grid.type_keys(_escape_send_keys(val), with_spaces=True)
+                pwa_keyboard.send_keys(_escape_send_keys(val), with_spaces=True, pause=0.03)
                 self._pause(0.35)
             if idx < len(self.config.pickup_grid_columns) - 1:
-                grid.type_keys("{TAB}")
+                pwa_keyboard.send_keys("{TAB}", pause=0.05)
                 self._pause(0.25)
+
+        # Commit last cell (VIN) before clicking OK
+        pwa_keyboard.send_keys("{TAB}", pause=0.05)
+        self._pause(0.5)
 
         # Capture MTA No if already visible before OK
         pre_ok_mta = ""
@@ -2500,7 +2529,14 @@ class CarsPlusDriver:
 
     def _switch_to_vehicle_details_tab(self, pickups_win: Any) -> Any:
         """Activate the Vehicle Details tab on VB6 SSTabCtlWndClass until ApexGrid moves onscreen."""
+        from pywinauto import mouse as pwa_mouse  # type: ignore[import-not-found]
+
         parent_wrapper = pickups_win.wrapper_object() if hasattr(pickups_win, "wrapper_object") else pickups_win
+        try:
+            parent_wrapper.set_focus()
+        except Exception:
+            pass
+        self._pause(0.3)
         frect = parent_wrapper.rectangle()
 
         def _grid_onscreen() -> Optional[Any]:
@@ -2523,17 +2559,20 @@ class CarsPlusDriver:
         trect = t_wrapper.rectangle()
         tab_width = max(200, trect.width())
 
-        # Click candidate tab header offsets across the SSTab header bar (y=14px from tab top)
-        for frac in (0.35, 0.50, 0.25, 0.65, 0.80, 0.15):
-            x_off = int(tab_width * frac)
+        # On CarsPlus Pickups, 'Vehicle Details' is the 2nd tab centered at ~50% width, y=+14px from tab top
+        for frac in (0.50, 0.45, 0.55, 0.40, 0.60):
+            click_x = trect.left + int(tab_width * frac)
+            click_y = trect.top + 14
+            LOGGER.info("Clicking 'Vehicle Details' tab at screen coords (%d, %d)...", click_x, click_y)
             try:
-                t_wrapper.click_input(coords=(x_off, 14))
-            except Exception:
+                pwa_mouse.click(button="left", coords=(click_x, click_y))
+            except Exception as exc:
+                LOGGER.warning("mouse.click on Vehicle Details tab failed: %s", exc)
                 continue
-            self._pause(0.6)
+            self._pause(0.7)
             grid = _grid_onscreen()
             if grid is not None:
-                LOGGER.info("Activated 'Vehicle Details' tab on SSTabCtlWndClass (click x_off=%d).", x_off)
+                LOGGER.info("Activated 'Vehicle Details' tab on SSTabCtlWndClass (coords=%d,%d).", click_x, click_y)
                 return grid
 
         raise UiAutomationError(
