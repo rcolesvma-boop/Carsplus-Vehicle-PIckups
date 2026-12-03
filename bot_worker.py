@@ -67,42 +67,51 @@ ALERT_SUBJECT_PREFIX = "[CarsPlus RPA]"
 
 # Default Win32 UI selector map (overridable via UI_SELECTORS_FILE JSON)
 DEFAULT_UI_SELECTORS: Dict[str, Dict[str, Any]] = {
-    "pickups_window": {"title_re": r".*Pickup.*"},
+    "pickups_window": {"title_re": r"^Pickups$", "class_name": "ThunderRT6FormDC"},
     "search_window": {"title_re": r".*Search.*"},
-    "ppsr_create_batch_window": {"title_re": r".*Vehicle\s*-\s*PPSR\s*-\s*Create\s*Batch.*"},
+    "ppsr_create_batch_window": {"title_re": r".*Vehicle\s*-\s*PPSR\s*-\s*Create\s*Batch.*", "class_name": "ThunderRT6FormDC"},
     "ppsr_reply_window": {"title_re": r".*(?:Process\s*REVS\s*Reply|PPSR\s*-\s*Batch\s*Details|View\s*PPSR\s*Batch).*"},
     "alter_payment_search_window": {"title_re": r".*Alter\s*Payment\s*Status(?!.*Change).*"},
-    "alter_payment_change_window": {"title_re": r".*Alter\s*Payment\s*Status\s*-\s*Change.*"},
+    "alter_payment_change_window": {"title_re": r".*Alter\s*Payment\s*Status\s*-\s*Change.*", "class_name": "ThunderRT6FormDC"},
     "controls": {
-        # Step 1: Pickups header controls (VB6 ThunderRT6 / AfxOleControl42 / ApexGrid)
-        "account_type": {"title_re": r".*Account\s*Type.*", "class_name_re": r".*Combo.*"},
-        "division": {"title_re": r".*Division.*", "class_name_re": r".*Combo.*"},
-        "category": {"title_re": r".*Category.*", "class_name_re": r".*Combo.*"},
-        "purch_cons": {"title_re": r".*Purch\.?/Cons\.?.*", "class_name_re": r".*Combo.*"},
-        "account_key": {"title_re": r".*Account\s*Key.*", "class_name_re": r".*(?:Edit|ThunderRT6TextBox|AfxOleControl42).*"},
+        # Step 1: Pickups (exact VB6 ThunderRT6FormDC coordinates & IDs from CarsPlus v3.43.1)
+        "account_type": {"class_name": "ComboBox", "rel_y": 33, "rel_x": 91},
+        "division": {"class_name": "ComboBox", "rel_y": 34, "rel_x": 292},
+        "category": {"class_name": "ComboBox", "rel_y": 34, "rel_x": 516},
+        "account_key": {"class_name": "AfxOleControl42", "rel_y": 56, "rel_x": 91},
+        "purch_cons": {"class_name": "ComboBox", "rel_y": 79, "rel_x": 516},
         "account_search_btn": {"title_re": r".*Search.*", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*"},
-        "search_find_by": {"title_re": r".*Find\s*By.*", "class_name_re": r".*Combo.*"},
-        "search_text": {"title_re": r".*(?:Search|Find|Look\s*for|Value).*", "class_name_re": r".*(?:Edit|ThunderRT6TextBox|AfxOleControl42).*"},
+        "search_find_by": {"class_name_re": r".*Combo.*"},
+        "search_text": {"class_name_re": r".*(?:Edit|ThunderRT6TextBox|AfxOleControl42).*"},
         "search_go_btn": {"title_re": r".*(?:Find|Search|Go).*", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*"},
-        "search_results_list": {"class_name_re": r".*(?:ApexGrid|Grid|ListView|ListBox).*"},
-        "tab_control": {"class_name_re": r".*(?:TabStripWndClass|TabControl|TPageControl).*"},
-        "vehicle_grid": {"class_name_re": r".*(?:TG60\.ApexGridOleDB32\.20|ApexGrid|Grid|ListView).*"},
+        "search_results_list": {"class_name_re": r".*(?:TG60\.ApexGridOleDB32\.20|ApexGrid|Grid|ListView|ListBox).*"},
+        "tab_control": {"class_name": "SSTabCtlWndClass", "rel_y": 103, "rel_x": 9},
+        "vehicle_grid": {"class_name": "TG60.ApexGridOleDB32.20", "control_id": 1},
         "mta_no_field": {"title_re": r".*(?:MTA\s*No|Stock\s*No).*", "class_name_re": r".*(?:Edit|ThunderRT6TextBox|AfxOleControl42|Static).*"},
-        # Step 2: New PPSR Batch
-        "batch_type": {"title_re": r".*Batch\s*Type.*", "class_name_re": r".*Combo.*"},
-        "get_batch_btn": {"title_re": r".*Get\s*Batch.*", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*"},
-        "batch_no_field": {"title_re": r".*Batch\s*(?:No|Num|Number).*", "class_name_re": r".*(?:Edit|ThunderRT6TextBox|AfxOleControl42|Static).*"},
-        "batch_grid": {"class_name_re": r".*(?:TG60\.ApexGridOleDB32\.20|ApexGrid|Grid|ListView).*"},
+        "pickups_ok_btn": {"class_name": "ThunderRT6CommandButton", "title_re": r"^&?OK$", "control_id": 4},
+        "pickups_cancel_btn": {"class_name": "ThunderRT6CommandButton", "title_re": r"^&?Cancel$", "control_id": 3},
+        # Step 2: Vehicle - PPSR - Create Batch (exact VB6 coordinates & IDs)
+        "batch_type": {"class_name": "ComboBox", "rel_y": 122, "rel_x": 23},
+        "get_batch_btn": {"class_name": "ThunderRT6CommandButton", "title_re": r".*Get\s*Batch.*", "control_id": 5},
+        "batch_no_field": {"class_name": "AfxOleControl42", "rel_y": 547, "rel_x": 29},
+        "batch_grid": {"class_name": "TG60.ApexGridOleDB32.20", "control_id": 1},
+        "batch_ok_btn": {"class_name": "ThunderRT6CommandButton", "title_re": r"^&?OK$", "control_id": 13},
+        "batch_cancel_btn": {"class_name": "ThunderRT6CommandButton", "title_re": r"^&?Cancel$", "control_id": 12},
         "process_reply_btn": {"title_re": r".*(?:Process|Sync|Import|Apply|OK).*", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*"},
-        # Step 3: Alter Payment Status
-        "payment_mta_search": {"title_re": r".*MTA\s*(?:No|Number).*", "class_name_re": r".*(?:Edit|ThunderRT6TextBox|AfxOleControl42).*"},
-        "payment_rego_search": {"title_re": r".*Reg(?:o|istration).*", "class_name_re": r".*(?:Edit|ThunderRT6TextBox|AfxOleControl42).*"},
-        "tax_invoice_status": {"title_re": r".*Tax\s*Invoice.*"},
-        "stat_dec_status": {"title_re": r".*Stat\s*Dec.*"},
-        "dispute_status": {"title_re": r".*Dispute.*"},
-        "ppsr_status_field": {"title_re": r".*PPSR\s*Status.*"},
-        "payment_status_field": {"title_re": r".*Payment\s*Status.*"},
-        "update_btn": {"title_re": r"^&?Update$", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*"},
+        # Step 3: Alter Payment Status - Change (exact VB6 coordinates & IDs)
+        "payment_mta_search": {"class_name": "AfxOleControl42", "rel_y": 57, "rel_x": 21},
+        "payment_rego_search": {"class_name": "AfxOleControl42", "rel_y": 57, "rel_x": 164},
+        "payment_vin_field": {"class_name": "AfxOleControl42", "rel_y": 56, "rel_x": 342},
+        "tax_invoice_status": {"class_name": "ComboBox", "rel_y": 160, "rel_x": 413},
+        "stat_dec_status": {"class_name": "ComboBox", "rel_y": 186, "rel_x": 413},
+        "dispute_status": {"class_name": "ComboBox", "rel_y": 211, "rel_x": 413},
+        "ppsr_status_field": {"class_name": "ComboBox", "rel_y": 235, "rel_x": 413},
+        "payment_status_field": {"class_name": "AfxOleControl42", "rel_y": 111, "rel_x": 395},
+        "payment_status_alt_field": {"class_name": "ThunderRT6TextBox", "control_id": 3, "rel_y": 160, "rel_x": 558},
+        "update_btn": {"class_name": "ThunderRT6CommandButton", "title_re": r"^&?Update$", "control_id": 4},
+        "payment_ok_btn": {"class_name": "ThunderRT6CommandButton", "title_re": r"^&?OK$", "control_id": 9},
+        "payment_cancel_btn": {"class_name": "ThunderRT6CommandButton", "title_re": r"^&?Cancel$", "control_id": 8},
+        # Generic dialog buttons
         "ok_btn": {"title_re": r"^&?OK$", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*"},
         "cancel_btn": {"title_re": r"^&?Cancel$", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*"},
     },
@@ -1363,8 +1372,57 @@ class CarsPlusDriver:
         raise UiAutomationError(f"Timed out waiting for window '{selector_key}' ({spec}): {last_err}")
 
     def _find_control(self, parent: Any, control_key: str, timeout: Optional[float] = None) -> Any:
-        spec = self.config.ui_selectors["controls"][control_key]
+        spec = dict(self.config.ui_selectors["controls"][control_key])
         wait_sec = timeout or self.config.ui_timeout_seconds
+
+        if "rel_y" in spec and "rel_x" in spec:
+            target_y = int(spec.pop("rel_y"))
+            target_x = int(spec.pop("rel_x"))
+            tolerance = int(spec.pop("tolerance", 40))
+            wanted_cls = spec.get("class_name")
+            wanted_cls_re = spec.get("class_name_re")
+            wanted_cid = spec.get("control_id")
+            deadline = time.monotonic() + wait_sec
+
+            while time.monotonic() < deadline:
+                try:
+                    parent_wrapper = parent.wrapper_object() if hasattr(parent, "wrapper_object") else parent
+                    frect = parent_wrapper.rectangle()
+                    best_child = None
+                    best_dist = float("inf")
+                    for child in parent_wrapper.descendants():
+                        try:
+                            if not child.is_visible():
+                                continue
+                            cls = child.class_name() or ""
+                            if wanted_cls and cls != wanted_cls:
+                                continue
+                            if wanted_cls_re and not re.search(wanted_cls_re, cls):
+                                continue
+                            if wanted_cid is not None and child.control_id() != wanted_cid:
+                                continue
+                            r = child.rectangle()
+                            rel_y = r.top - frect.top
+                            rel_x = r.left - frect.left
+                            if rel_x < -100:
+                                # VB6 SSTab parks inactive tab controls at x ~ -5000
+                                continue
+                            dist = abs(rel_y - target_y) + abs(rel_x - target_x)
+                            if dist <= tolerance * 2 and abs(rel_y - target_y) <= tolerance and abs(rel_x - target_x) <= tolerance:
+                                if dist < best_dist:
+                                    best_dist = dist
+                                    best_child = child
+                        except Exception:
+                            continue
+                    if best_child is not None:
+                        return best_child
+                except Exception:
+                    pass
+                time.sleep(0.25)
+            raise UiAutomationError(
+                f"Timed out finding VB6 control '{control_key}' near (y={target_y}, x={target_x}, spec={spec})"
+            )
+
         ctrl = parent.child_window(**spec)
         ctrl.wait("exists visible enabled ready", timeout=wait_sec)
         return ctrl
@@ -1385,29 +1443,7 @@ class CarsPlusDriver:
                 return
             raise
 
-    def _set_combo(self, parent: Any, control_key: str, value: str) -> None:
-        ctrl = self._find_control(parent, control_key)
-        try:
-            ctrl.select(value)
-        except Exception:
-            ctrl.set_focus()
-            self._pause(0.3)
-            ctrl.type_keys("^a{BACKSPACE}" + _escape_send_keys(value) + "{ENTER}", with_spaces=True)
-        self._pause(0.5)
-
-    def _set_edit(self, parent: Any, control_key: str, value: str, press_tab: bool = True) -> None:
-        ctrl = self._find_control(parent, control_key)
-        try:
-            ctrl.set_edit_text(value)
-        except Exception:
-            ctrl.set_focus()
-            ctrl.type_keys("^a{BACKSPACE}" + _escape_send_keys(value), with_spaces=True)
-        if press_tab:
-            ctrl.type_keys("{TAB}")
-        self._pause(0.5)
-
-    def _read_control_text(self, parent: Any, control_key: str) -> str:
-        ctrl = self._find_control(parent, control_key, timeout=5.0)
+    def _get_ctrl_text(self, ctrl: Any) -> str:
         text = ""
         try:
             text = ctrl.window_text()
@@ -1415,10 +1451,73 @@ class CarsPlusDriver:
             pass
         if not text:
             try:
-                text = " ".join(ctrl.texts())
+                if hasattr(ctrl, "selected_text"):
+                    text = ctrl.selected_text() or ""
+            except Exception:
+                pass
+        if not text:
+            try:
+                texts = ctrl.texts()
+                if texts:
+                    text = texts[0]
             except Exception:
                 pass
         return (text or "").strip()
+
+    def _set_combo(self, parent: Any, control_key: str, value: str) -> None:
+        ctrl = self._find_control(parent, control_key)
+        current = self._get_ctrl_text(ctrl)
+        if current.upper() == value.strip().upper():
+            LOGGER.debug("Combo '%s' already set to %r; skipping change.", control_key, current)
+            return
+        try:
+            ctrl.select(value)
+        except Exception:
+            try:
+                ctrl.click_input()
+            except Exception:
+                ctrl.set_focus()
+            self._pause(0.3)
+            ctrl.type_keys("^a{BACKSPACE}" + _escape_send_keys(value) + "{ENTER}", with_spaces=True)
+        self._pause(0.5)
+
+    def _set_edit(
+        self,
+        parent: Any,
+        control_key: str,
+        value: str,
+        press_tab: bool = True,
+        press_enter: bool = False,
+    ) -> None:
+        ctrl = self._find_control(parent, control_key)
+        cls_name = ""
+        try:
+            cls_name = ctrl.class_name() or ""
+        except Exception:
+            pass
+
+        # VB6 AfxOleControl42 ActiveX edits respond best to click_input + type_keys
+        if cls_name == "AfxOleControl42":
+            ctrl.click_input()
+            self._pause(0.25)
+            ctrl.type_keys("^a{BACKSPACE}" + _escape_send_keys(value), with_spaces=True)
+        else:
+            try:
+                ctrl.set_edit_text(value)
+            except Exception:
+                ctrl.click_input()
+                self._pause(0.25)
+                ctrl.type_keys("^a{BACKSPACE}" + _escape_send_keys(value), with_spaces=True)
+
+        if press_enter:
+            ctrl.type_keys("{ENTER}")
+        elif press_tab:
+            ctrl.type_keys("{TAB}")
+        self._pause(0.5)
+
+    def _read_control_text(self, parent: Any, control_key: str) -> str:
+        ctrl = self._find_control(parent, control_key, timeout=5.0)
+        return self._get_ctrl_text(ctrl)
 
     def _read_window_all_text(self, win: Any) -> str:
         chunks: List[str] = []
@@ -1581,17 +1680,8 @@ class CarsPlusDriver:
         else:
             resolved_account_key = self._search_dealer_by_name(pickups_win, vehicle.vendor_name)
 
-        # Switch to Vehicle Details tab
-        tab_ctrl = self._find_control(pickups_win, "tab_control")
-        try:
-            tab_ctrl.select("Vehicle Details")
-        except Exception:
-            # Fallback: click tab by text or index 1
-            tab_ctrl.select(1)
-        self._pause()
-
-        # Populate first grid row in exact configured column order
-        grid = self._find_control(pickups_win, "vehicle_grid")
+        # Switch to Vehicle Details tab (VB6 SSTabCtlWndClass shifts active tab's ApexGrid onscreen)
+        grid = self._switch_to_vehicle_details_tab(pickups_win)
         grid.set_focus()
         rect = grid.rectangle()
         # Click inside first data row (below column header)
@@ -1624,14 +1714,56 @@ class CarsPlusDriver:
         except Exception:
             pass
 
-        # Click OK to save
-        ok_btn = self._find_control(pickups_win, "ok_btn")
+        # Click OK to save (ctrl_id=4 on Pickups)
+        ok_btn = self._find_control(pickups_win, "pickups_ok_btn")
         ok_btn.click_input()
         self._pause(2.0)
 
         mta_no, raw_msg = self._capture_mta_after_save(pre_ok_mta, pickups_win)
         LOGGER.info("Booked vehicle VIN=%s in CarsPlus -> MTA No=%s (AccountKey=%s)", vehicle.vin, mta_no, resolved_account_key)
         return BookingResult(mta_no=mta_no, account_key=resolved_account_key, raw_confirmation=raw_msg)
+
+    def _switch_to_vehicle_details_tab(self, pickups_win: Any) -> Any:
+        """Activate the Vehicle Details tab on VB6 SSTabCtlWndClass until ApexGrid moves onscreen."""
+        parent_wrapper = pickups_win.wrapper_object() if hasattr(pickups_win, "wrapper_object") else pickups_win
+        frect = parent_wrapper.rectangle()
+
+        def _grid_onscreen() -> Optional[Any]:
+            try:
+                grid = self._find_control(pickups_win, "vehicle_grid", timeout=1.5)
+                g_wrapper = grid.wrapper_object() if hasattr(grid, "wrapper_object") else grid
+                rel_x = g_wrapper.rectangle().left - frect.left
+                if rel_x >= -20:
+                    return grid
+            except Exception:
+                pass
+            return None
+
+        grid = _grid_onscreen()
+        if grid is not None:
+            return grid
+
+        tab_ctrl = self._find_control(pickups_win, "tab_control")
+        t_wrapper = tab_ctrl.wrapper_object() if hasattr(tab_ctrl, "wrapper_object") else tab_ctrl
+        trect = t_wrapper.rectangle()
+        tab_width = max(200, trect.width())
+
+        # Click candidate tab header offsets across the SSTab header bar (y=14px from tab top)
+        for frac in (0.35, 0.50, 0.25, 0.65, 0.80, 0.15):
+            x_off = int(tab_width * frac)
+            try:
+                t_wrapper.click_input(coords=(x_off, 14))
+            except Exception:
+                continue
+            self._pause(0.6)
+            grid = _grid_onscreen()
+            if grid is not None:
+                LOGGER.info("Activated 'Vehicle Details' tab on SSTabCtlWndClass (click x_off=%d).", x_off)
+                return grid
+
+        raise UiAutomationError(
+            "Could not activate 'Vehicle Details' tab on Pickups SSTabCtlWndClass (ApexGrid stayed offscreen)."
+        )
 
     def _search_dealer_by_name(self, pickups_win: Any, vendor_name: str) -> str:
         if not vendor_name:
@@ -1772,8 +1904,8 @@ class CarsPlusDriver:
             if m:
                 batch_no = m.group(1)
 
-        # Click OK — CarsPlus will create the batch and launch the local browser to PPSR-Batch.aspx?BatchNum=<BatchNo>
-        self._find_control(batch_win, "ok_btn").click_input()
+        # Click OK (ctrl_id=13 on Vehicle - PPSR - Create Batch) — CarsPlus creates the batch and launches browser
+        self._find_control(batch_win, "batch_ok_btn").click_input()
         self._pause(3.0)
 
         if not batch_no:
@@ -1796,7 +1928,7 @@ class CarsPlusDriver:
     def sync_ppsr_reply(self, batch_no: str, vehicle: VehicleIntake, mta_no: str) -> bool:
         if self.config.dry_run:
             LOGGER.info(
-                "[DRY-RUN][Step 2c] Daily Jobs > PPSR - WOVR > Process REVS Reply / PPSR - Batch Details: "
+                "[DRY-RUN][Step 2c] Daily Jobs > PPSR - WOVR > Process REVS Reply / View PPSR Batch: "
                 "Would sync CLEARED status for BatchNo=%s (VIN=%s, MTA=%s)",
                 batch_no,
                 vehicle.vin,
@@ -1836,6 +1968,27 @@ class CarsPlusDriver:
     # Step 3 — Update Payment Status to OK TO PAY
     # ------------------------------------------------------------------
 
+    def _read_payment_status(self, change_win: Any) -> str:
+        """Read Payment Status (WITHHOLD / OK TO PAY) from Alter Payment Status - Change."""
+        for key in ("payment_status_field", "payment_status_alt_field"):
+            try:
+                val = self._read_control_text(change_win, key)
+                upper = val.upper()
+                if "OK TO PAY" in upper or "WITHHOLD" in upper:
+                    return val.strip()
+            except Exception:
+                continue
+        # Fallback: scan all visible controls on the form for WITHHOLD / OK TO PAY
+        all_text = self._read_window_all_text(change_win).upper()
+        if "OK TO PAY" in all_text:
+            return "OK TO PAY"
+        if "WITHHOLD" in all_text:
+            return "WITHHOLD"
+        try:
+            return self._read_control_text(change_win, "payment_status_field")
+        except Exception:
+            return ""
+
     def alter_payment_status_to_ok(self, vehicle: VehicleIntake, mta_no: str) -> PaymentCheckStatus:
         if self.config.dry_run:
             LOGGER.info(
@@ -1853,31 +2006,49 @@ class CarsPlusDriver:
                 payment_status="OK TO PAY",
             )
 
-        self.connect()
-        self._retry("open_alter_payment", lambda: self._menu_or_hotkey("Daily Jobs->Payments->Alter Payment Status"))
-        search_win = self._wait_window("alter_payment_search_window")
-
-        if mta_no:
-            self._set_edit(search_win, "payment_mta_search", mta_no, press_tab=False)
-        elif vehicle.rego:
-            self._set_edit(search_win, "payment_rego_search", vehicle.rego, press_tab=False)
-        else:
+        if not mta_no and not vehicle.rego:
             raise UiAutomationError("Neither MTA Number nor Registration Number is available to open Alter Payment Status.")
 
-        try:
-            self._find_control(search_win, "ok_btn", timeout=4.0).click_input()
-        except Exception:
-            search_win.type_keys("{ENTER}")
-        self._pause(1.5)
+        self.connect()
+        self._retry("open_alter_payment", lambda: self._menu_or_hotkey("Daily Jobs->Payments->Alter Payment Status"))
 
-        change_win = self._wait_window("alter_payment_change_window")
+        # CarsPlus v3.43.1 opens 'Alter Payment Status - Change' directly (with MTA No & Rego inputs at y=57),
+        # or may show a search modal first depending on state. Handle both cleanly.
+        change_win = None
+        try:
+            change_win = self._wait_window("alter_payment_change_window", timeout=4.0)
+        except UiAutomationError:
+            search_win = self._wait_window("alter_payment_search_window")
+            if mta_no:
+                self._set_edit(search_win, "payment_mta_search", mta_no, press_tab=False, press_enter=True)
+            else:
+                self._set_edit(search_win, "payment_rego_search", vehicle.rego, press_tab=False, press_enter=True)
+            try:
+                self._find_control(search_win, "ok_btn", timeout=2.5).click_input()
+            except Exception:
+                pass
+            self._pause(1.5)
+            change_win = self._wait_window("alter_payment_change_window")
+
+        # If Alter Payment Status - Change opened directly without a loaded record (MTA No == 0/blank), enter MTA/Rego
+        current_mta = ""
+        try:
+            current_mta = self._read_control_text(change_win, "payment_mta_search").strip()
+        except Exception:
+            pass
+        if not current_mta or current_mta == "0" or (mta_no and current_mta != mta_no):
+            if mta_no:
+                self._set_edit(change_win, "payment_mta_search", mta_no, press_tab=True, press_enter=True)
+            else:
+                self._set_edit(change_win, "payment_rego_search", vehicle.rego, press_tab=True, press_enter=True)
+            self._pause(1.8)
 
         status = PaymentCheckStatus(
             tax_invoice_received=self._read_control_text(change_win, "tax_invoice_status"),
             stat_dec_received=self._read_control_text(change_win, "stat_dec_status"),
             dispute=self._read_control_text(change_win, "dispute_status"),
             ppsr_status=self._read_control_text(change_win, "ppsr_status_field"),
-            payment_status=self._read_control_text(change_win, "payment_status_field"),
+            payment_status=self._read_payment_status(change_win),
         )
         LOGGER.info("Observed Alter Payment Status - Change panel: %s", asdict(status))
 
@@ -1890,12 +2061,12 @@ class CarsPlusDriver:
                 status.payment_status,
             )
             try:
-                self._find_control(change_win, "cancel_btn", timeout=4.0).click_input()
+                self._find_control(change_win, "payment_cancel_btn", timeout=4.0).click_input()
             except Exception:
                 change_win.type_keys("{ESC}")
             return status
 
-        # All compliance checks passed -> click Update
+        # All compliance checks passed -> click Update (ctrl_id=4)
         self._find_control(change_win, "update_btn").click_input()
         self._pause(1.5)
 
@@ -1903,7 +2074,7 @@ class CarsPlusDriver:
         deadline = time.monotonic() + self.config.ui_timeout_seconds
         updated_payment_status = status.payment_status
         while time.monotonic() < deadline:
-            updated_payment_status = self._read_control_text(change_win, "payment_status_field")
+            updated_payment_status = self._read_payment_status(change_win)
             if updated_payment_status.strip().upper() == "OK TO PAY":
                 break
             time.sleep(0.5)
@@ -1911,7 +2082,7 @@ class CarsPlusDriver:
         status.payment_status = updated_payment_status
         if updated_payment_status.strip().upper() != "OK TO PAY":
             try:
-                self._find_control(change_win, "cancel_btn", timeout=3.0).click_input()
+                self._find_control(change_win, "payment_cancel_btn", timeout=3.0).click_input()
             except Exception:
                 pass
             raise UiAutomationError(
@@ -1919,7 +2090,7 @@ class CarsPlusDriver:
                 f"but Payment Status remained '{updated_payment_status}' instead of 'OK TO PAY'."
             )
 
-        self._find_control(change_win, "ok_btn").click_input()
+        self._find_control(change_win, "payment_ok_btn").click_input()
         self._pause(1.5)
         LOGGER.info("Updated Payment Status to OK TO PAY for MTA=%s / VIN=%s", mta_no, vehicle.vin)
         return status
