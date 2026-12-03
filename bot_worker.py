@@ -2512,17 +2512,55 @@ class CarsPlusDriver:
 
         # Switch to Vehicle Details tab (VB6 SSTabCtlWndClass shifts active tab's ApexGrid onscreen)
         grid = self._switch_to_vehicle_details_tab(pickups_win)
+        self._pause(0.4)
         g_wrapper = grid.wrapper_object() if hasattr(grid, "wrapper_object") else grid
         grect = g_wrapper.rectangle()
 
         from pywinauto import keyboard as pwa_keyboard  # type: ignore[import-not-found]
         from pywinauto import mouse as pwa_mouse  # type: ignore[import-not-found]
 
-        # Click Row 1, Column 1 (Rego): clear ~38px row-selector column and ~32px column header
-        first_cell_x = grect.left + 65
-        first_cell_y = grect.top + 42
+        # Focus ApexGrid and click Row 1, Column 1 (Rego):
+        # Row selector is ~40px wide and the 2-line column header ('Unregistered Code') is ~40px tall,
+        # so Row 1 Rego center is at (+72, +52) inside the grid rectangle.
+        try:
+            g_wrapper.set_focus()
+        except Exception:
+            pass
+        first_cell_x = grect.left + 72
+        first_cell_y = grect.top + 52
+        LOGGER.info(
+            "Focusing Vehicle Details ApexGrid rect=%s -> clicking Row 1 Rego at (%d, %d)",
+            grect,
+            first_cell_x,
+            first_cell_y,
+        )
         pwa_mouse.click(button="left", coords=(first_cell_x, first_cell_y))
-        self._pause(0.6)
+        self._pause(0.35)
+        pwa_mouse.click(button="left", coords=(first_cell_x, first_cell_y))
+        self._pause(0.45)
+
+        # Safety guard: verify keyboard focus is NOT still on Account Key (AfxOleControl42) before typing Rego
+        try:
+            import win32gui  # type: ignore[import-not-found]
+
+            focused_hwnd = win32gui.GetFocus()
+            focused_cls = win32gui.GetClassName(focused_hwnd) if focused_hwnd else ""
+            LOGGER.info("Focused control before grid typing: hwnd=%s class=%r", hex(focused_hwnd) if focused_hwnd else None, focused_cls)
+            if focused_cls == "AfxOleControl42":
+                # Focus was still on a header OLE box; click slightly lower into Row 1 and re-focus grid
+                g_wrapper.set_focus()
+                pwa_mouse.double_click(button="left", coords=(first_cell_x, grect.top + 55))
+                self._pause(0.45)
+                focused_hwnd = win32gui.GetFocus()
+                focused_cls = win32gui.GetClassName(focused_hwnd) if focused_hwnd else ""
+                if focused_cls == "AfxOleControl42":
+                    raise UiAutomationError(
+                        "Safety abort: keyboard focus remained on AfxOleControl42 (Account Key) instead of Vehicle Details grid."
+                    )
+        except UiAutomationError:
+            raise
+        except Exception:
+            pass
 
         field_values = {
             "Rego": vehicle.rego,
@@ -2675,6 +2713,13 @@ class CarsPlusDriver:
             except Exception:
                 pass
             raise DealerNotFoundError(f"CarsPlus dealer search completed for '{vendor_name}' but Account Key remained empty.")
+        try:
+            from pywinauto import keyboard as pwa_keyboard  # type: ignore[import-not-found]
+
+            pwa_keyboard.send_keys("{TAB}")
+            self._pause(0.3)
+        except Exception:
+            pass
         LOGGER.info("Matched dealer '%s' -> CarsPlus Account Key '%s'", vendor_name, account_key)
         return account_key
 
