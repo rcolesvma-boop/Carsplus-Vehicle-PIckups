@@ -622,3 +622,91 @@ def test_extract_batch_num_from_url_and_guard(tmp_path: Path) -> None:
         driver.submit_and_verify_batch("", "5TDZZ3FH00S217749")
 
 
+def test_playwright_retrieve_certificates_loop_and_stock_no(tmp_path: Path) -> None:
+    """Verify Playwright clicks Retrieve Certificates repeatedly until View Certificate link appears and captures Stock No."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from typing import Any
+    from urllib.parse import parse_qs, urlparse
+
+    pytest.importorskip("playwright.sync_api")
+
+    vin = "5TDZZ3FH00S217749"
+    retrieve_clicks = {"count": 0}
+
+    class CertRetryHandler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            return
+
+        def do_GET(self) -> None:
+            parsed = urlparse(self.path)
+            batch_num = parse_qs(parsed.query).get("BatchNum", ["48089"])[0]
+            if parsed.path.endswith("/PPSR-Batch.aspx"):
+                html = f"""<!doctype html><html><head><title>PPSR Batch</title></head><body>
+                <form method="POST" action="/PPSR/PPSR-Batch.aspx?BatchNum={batch_num}">
+                  <input type="submit" value="Send Batch" />
+                  <table>
+                    <tr><th>Stock No.</th><th>Rego</th><th>VIN</th><th>Status</th><th>Send</th></tr>
+                    <tr><td>281795</td><td>EXS29M</td><td>{vin}</td><td>NOT CHECKED</td>
+                    <td><input type="checkbox" name="send" checked /></td></tr>
+                  </table>
+                </form></body></html>"""
+                body = html.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            elif parsed.path.endswith("/PPSRBatchResult.aspx"):
+                cert_cell = '<a href="/PPSR/cert.pdf">View Certificate</a>' if retrieve_clicks["count"] >= 2 else ""
+                html = f"""<!doctype html><html><head><title>PPSR Batch Result</title></head><body>
+                <form method="POST" action="/PPSR/PPSRBatchResult.aspx?BatchNum={batch_num}">
+                  <input type="submit" value="Retrieve Certificates" />
+                </form>
+                <table>
+                  <tr><th>Stock No.</th><th>Rego</th><th>VIN</th><th>PPSR Status</th><th>WOVR Status</th><th>Filename</th></tr>
+                  <tr><td>281795</td><td>EXS29M</td><td>{vin}</td><td>CLEARED</td><td>CLEAR</td><td>{cert_cell}</td></tr>
+                </table></body></html>"""
+                body = html.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            else:
+                self.send_response(404)
+                self.end_headers()
+
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            _ = self.rfile.read(length)
+            parsed = urlparse(self.path)
+            batch_num = parse_qs(parsed.query).get("BatchNum", ["48089"])[0]
+            if parsed.path.endswith("/PPSRBatchResult.aspx"):
+                retrieve_clicks["count"] += 1
+            self.send_response(302)
+            self.send_header("Location", f"/PPSR/PPSRBatchResult.aspx?BatchNum={batch_num}")
+            self.end_headers()
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), CertRetryHandler)
+    port = httpd.server_address[1]
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        cfg = make_test_config(tmp_path, dry_run=False)
+        cfg.ppsr_base_url = f"http://127.0.0.1:{port}/PPSR"
+        cfg.playwright_headless = True
+        driver = bw.PpsrPortalDriver(cfg)
+
+        res = driver.submit_and_verify_batch("48089", vin)
+        assert retrieve_clicks["count"] == 2
+        assert res.certificate_ready is True
+        assert res.stock_no == "281795"
+        assert res.ppsr_status == "CLEARED"
+        assert res.wovr_status == "CLEAR"
+        assert res.is_cleared is True
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+

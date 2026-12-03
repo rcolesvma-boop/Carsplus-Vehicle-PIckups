@@ -99,7 +99,9 @@ DEFAULT_UI_SELECTORS: Dict[str, Dict[str, Any]] = {
         "batch_grid": {"class_name": "TG60.ApexGridOleDB32.20", "found_index": 0},
         "batch_ok_btn": {"class_name": "ThunderRT6CommandButton", "title_re": r"^&?OK$", "control_id": 13},
         "batch_cancel_btn": {"class_name": "ThunderRT6CommandButton", "title_re": r"^&?Cancel$", "control_id": 12},
-        "process_reply_btn": {"title_re": r".*(?:Process|Sync|Import|Apply|OK).*", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*"},
+        "ppsr_refresh_btn": {"title_re": r"^&?Refresh$", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*"},
+        "ppsr_print_certs_btn": {"title_re": r".*Print\s*Cert.*", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*"},
+        "process_reply_btn": {"title_re": r".*(?:&?Refresh|Process|Sync|Import|Apply|OK).*", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*"},
         # Step 3: Alter Payment Status - Change (exact VB6 coordinates & IDs)
         "payment_mta_search": {"class_name": "AfxOleControl42", "rel_y": 57, "rel_x": 21},
         "payment_rego_search": {"class_name": "AfxOleControl42", "rel_y": 57, "rel_x": 164},
@@ -508,6 +510,8 @@ class PpsrResult:
     wovr_status: str
     result_url: str
     evidence_path: Optional[str] = None
+    stock_no: str = ""
+    certificate_ready: bool = False
 
     @property
     def is_cleared(self) -> bool:
@@ -3547,8 +3551,8 @@ class CarsPlusDriver:
     def sync_ppsr_reply(self, batch_no: str, vehicle: VehicleIntake, mta_no: str) -> bool:
         if self.config.dry_run:
             LOGGER.info(
-                "[DRY-RUN][Step 2c] Daily Jobs > PPSR - WOVR > Process REVS Reply / View PPSR Batch: "
-                "Would sync CLEARED status for BatchNo=%s (VIN=%s, MTA=%s)",
+                "[DRY-RUN][Step 2c] CarsPlus 'PPSR - Batch Details' (View PPSR Batch): "
+                "Would click Refresh until PDF certificate appears for BatchNo=%s (VIN=%s, MTA=%s)",
                 batch_no,
                 vehicle.vin,
                 mta_no,
@@ -3556,27 +3560,102 @@ class CarsPlusDriver:
             return True
 
         self.connect()
+        # CarsPlus usually leaves 'PPSR - Batch Details' open right after New PPSR Batch OK;
+        # reuse it if already open, otherwise open Daily Jobs -> PPSR - WOVR -> View PPSR Batch.
+        reply_win = None
         try:
-            self._menu_or_hotkey("Daily Jobs->PPSR - WOVR->Process REVS Reply")
+            reply_win = self._wait_window("ppsr_reply_window", timeout=3.0)
+            LOGGER.info("Found already-open CarsPlus 'PPSR - Batch Details' window.")
         except Exception:
-            LOGGER.info("Falling back to 'Daily Jobs->PPSR - WOVR->View PPSR Batch'")
-            self._menu_or_hotkey("Daily Jobs->PPSR - WOVR->View PPSR Batch")
+            try:
+                self._menu_or_hotkey("Daily Jobs->PPSR - WOVR->View PPSR Batch")
+            except Exception:
+                LOGGER.info("Falling back to 'Daily Jobs->PPSR - WOVR->Process REVS Reply'")
+                self._menu_or_hotkey("Daily Jobs->PPSR - WOVR->Process REVS Reply")
+            reply_win = self._wait_window("ppsr_reply_window")
 
-        reply_win = self._wait_window("ppsr_reply_window")
+        # If Batch No. field is present and doesn't already show our batch_no, enter it
         if batch_no:
             try:
-                self._set_edit(reply_win, "batch_no_field", batch_no, press_tab=True)
+                r_wrap = reply_win.wrapper_object() if hasattr(reply_win, "wrapper_object") else reply_win
+                rrect = r_wrap.rectangle()
+                # Batch No. is the leftmost top edit/OLE box (rel_y ~ 20..80, smallest rel_x)
+                top_edits = []
+                for child in r_wrap.descendants():
+                    try:
+                        cls = child.class_name() or ""
+                        if cls not in ("AfxOleControl42", "ThunderRT6TextBox", "Edit"):
+                            continue
+                        crect = child.rectangle()
+                        rel_y = crect.top - rrect.top
+                        rel_x = crect.left - rrect.left
+                        if 15 <= rel_y <= 90 and rel_x >= 0:
+                            top_edits.append((rel_x, rel_y, child))
+                    except Exception:
+                        continue
+                top_edits.sort(key=lambda item: item[0])
+                if top_edits:
+                    batch_ctrl = top_edits[0][2]
+                    cur_batch = (batch_ctrl.window_text() or "").strip()
+                    if not cur_batch:
+                        cur_batch = self._read_ole_via_clipboard(batch_ctrl).strip()
+                    if cur_batch != str(batch_no).strip():
+                        LOGGER.info("Setting PPSR - Batch Details Batch No. from %r to %r", cur_batch, batch_no)
+                        from pywinauto import keyboard as pwa_keyboard  # type: ignore[import-not-found]
+
+                        batch_ctrl.click_input()
+                        self._pause(0.25)
+                        pwa_keyboard.send_keys("^a{BACKSPACE}", pause=0.04)
+                        pwa_keyboard.send_keys(_escape_send_keys(str(batch_no)), pause=0.05)
+                        pwa_keyboard.send_keys("{TAB}", pause=0.05)
+                        self._pause(0.4)
+            except Exception as exc:
+                LOGGER.debug("Could not verify/set Batch No. on PPSR - Batch Details: %s", exc)
+
+        # Click &Refresh until the PDF certificate loads (Print Certificates button becomes enabled)
+        refresh_btn = None
+        for btn_key in ("ppsr_refresh_btn", "process_reply_btn"):
+            try:
+                refresh_btn = self._find_control(reply_win, btn_key, timeout=4.0)
+                break
             except Exception:
-                LOGGER.debug("No editable BatchNo field on Process REVS Reply dialog; continuing.")
+                continue
+        if refresh_btn is None:
+            raise UiAutomationError("Could not locate Refresh button on CarsPlus 'PPSR - Batch Details'.")
 
-        self._find_control(reply_win, "process_reply_btn").click_input()
-        self._pause(2.5)
+        def _print_certs_enabled() -> bool:
+            try:
+                btn = self._find_control(reply_win, "ppsr_print_certs_btn", timeout=1.0)
+                w = btn.wrapper_object() if hasattr(btn, "wrapper_object") else btn
+                return bool(w.is_enabled())
+            except Exception:
+                return False
 
-        # Dismiss any completion prompt
+        synced = False
+        for attempt in range(1, 6):
+            LOGGER.info("Clicking Refresh on CarsPlus 'PPSR - Batch Details' (attempt %d/5)...", attempt)
+            refresh_btn.click_input()
+            self._pause(2.5)
+            self._dismiss_info_popup_if_present(f"ppsr_refresh_{attempt}")
+            if _print_certs_enabled():
+                synced = True
+                LOGGER.info(
+                    "CarsPlus 'PPSR - Batch Details' synced (Print Certificates enabled / PDF visible) for BatchNo=%s.",
+                    batch_no,
+                )
+                break
+
+        if not synced:
+            LOGGER.warning(
+                "Clicked Refresh 5 times on 'PPSR - Batch Details' for BatchNo=%s; "
+                "Print Certificates did not report enabled (continuing to Alter Payment Status verification).",
+                batch_no,
+            )
+
+        # Close PPSR - Batch Details cleanly so Alter Payment Status opens unobscured
         try:
-            top = self._app.top_window()
-            if top != self._main_win:
-                self._find_control(top, "ok_btn", timeout=3.0).click_input()
+            self._find_control(reply_win, "cancel_btn", timeout=3.0).click_input()
+            self._pause(0.5)
         except Exception:
             pass
 
@@ -3834,16 +3913,27 @@ class PpsrPortalDriver:
                 result_url = page.url
                 LOGGER.info("Redirected to PPSR result page: %s", result_url)
 
-                # Save compliance screenshot evidence
+                # On PPSRBatchResult.aspx, click 'Retrieve Certificates' repeatedly until
+                # the blue 'View Certificate' link appears in the target VIN's row (Filename column).
+                certificate_ready = self._retrieve_certificates_until_ready(
+                    page=page,
+                    target_vin=target_vin,
+                    batch_no=batch_no,
+                    nav_timeout_ms=nav_timeout_ms,
+                )
+
+                # Save compliance screenshot evidence (after certificate link has appeared)
                 stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
                 evidence_file = self.config.ppsr_evidence_dir / f"{target_vin}_batch_{batch_no or 'unknown'}_{stamp}.png"
                 page.screenshot(path=str(evidence_file), full_page=True)
 
-                ppsr_status, wovr_status = self._parse_result_table(page, target_vin)
+                ppsr_status, wovr_status, stock_no = self._parse_result_table(page, target_vin)
                 LOGGER.info(
-                    "PPSR result for VIN=%s (BatchNum=%s): PPSR Status=%s, WOVR Status=%s",
+                    "PPSR result for VIN=%s (BatchNum=%s, StockNo/MTA=%s, ViewCert=%s): PPSR Status=%s, WOVR Status=%s",
                     target_vin,
                     batch_no,
+                    stock_no or "<none>",
+                    certificate_ready,
                     ppsr_status,
                     wovr_status,
                 )
@@ -3854,6 +3944,8 @@ class PpsrPortalDriver:
                     wovr_status=wovr_status,
                     result_url=result_url,
                     evidence_path=str(evidence_file),
+                    stock_no=stock_no,
+                    certificate_ready=certificate_ready,
                 )
             except PlaywrightTimeoutError as exc:
                 raise PpsrPortalError(f"Playwright timeout during PPSR batch {batch_no} for VIN {target_vin}: {exc}") from exc
@@ -3861,8 +3953,76 @@ class PpsrPortalDriver:
                 if browser is not None and not attached_cdp:
                     browser.close()
 
-    def _parse_result_table(self, page: Any, target_vin: str) -> Tuple[str, str]:
-        """Extract PPSR Status and WOVR Status for target_vin from PPSRBatchResult.aspx."""
+    def _retrieve_certificates_until_ready(
+        self,
+        page: Any,
+        target_vin: str,
+        batch_no: str,
+        nav_timeout_ms: int,
+    ) -> bool:
+        """Click 'Retrieve Certificates' on PPSRBatchResult.aspx until 'View Certificate' link appears."""
+        retrieve_btn = page.locator(
+            "input[type='submit'][value*='Retrieve Certificate' i], "
+            "input[type='button'][value*='Retrieve Certificate' i], "
+            "button:has-text('Retrieve Certificate')"
+        ).first
+
+        def _has_view_certificate_link() -> bool:
+            try:
+                vin_row = page.locator("tr").filter(has_text=re.compile(re.escape(target_vin), re.IGNORECASE)).first
+                if vin_row.count() == 0:
+                    return False
+                cert_link = vin_row.locator("a").filter(has_text=re.compile(r"View\s*Certificate", re.IGNORECASE)).first
+                return cert_link.count() > 0 and cert_link.is_visible()
+            except Exception:
+                return False
+
+        if _has_view_certificate_link():
+            LOGGER.info("'View Certificate' link already present for VIN=%s (BatchNum=%s).", target_vin, batch_no)
+            return True
+
+        # Only loop if the portal renders a 'Retrieve Certificates' button
+        try:
+            if retrieve_btn.count() == 0 or not retrieve_btn.is_visible():
+                return False
+        except Exception:
+            return False
+
+        deadline = time.monotonic() + max(20.0, float(self.config.ppsr_result_timeout_seconds))
+        attempt = 0
+        while time.monotonic() < deadline and attempt < 15:
+            attempt += 1
+            LOGGER.info(
+                "Clicking 'Retrieve Certificates' on PPSRBatchResult.aspx (attempt %d, BatchNum=%s, VIN=%s)...",
+                attempt,
+                batch_no,
+                target_vin,
+            )
+            try:
+                retrieve_btn.click(timeout=min(nav_timeout_ms, 10000))
+                page.wait_for_load_state("networkidle", timeout=min(nav_timeout_ms, 15000))
+            except Exception as exc:
+                LOGGER.debug("Retrieve Certificates click/reload warning (attempt %d): %s", attempt, exc)
+            time.sleep(2.5)
+            if _has_view_certificate_link():
+                LOGGER.info(
+                    "'View Certificate' link appeared for VIN=%s (BatchNum=%s) after %d Retrieve Certificates click(s).",
+                    target_vin,
+                    batch_no,
+                    attempt,
+                )
+                return True
+
+        LOGGER.warning(
+            "'View Certificate' link did not appear after %d 'Retrieve Certificates' attempt(s) for VIN=%s (BatchNum=%s).",
+            attempt,
+            target_vin,
+            batch_no,
+        )
+        return False
+
+    def _parse_result_table(self, page: Any, target_vin: str) -> Tuple[str, str, str]:
+        """Extract (PPSR Status, WOVR Status, Stock No./MTA) for target_vin from PPSRBatchResult.aspx."""
         tables = page.locator("table")
         table_count = tables.count()
         for t_idx in range(table_count):
@@ -3879,6 +4039,7 @@ class PpsrPortalDriver:
             if ppsr_col is None:
                 ppsr_col = next((i for i, h in enumerate(headers) if "ppsr" in h), None)
             wovr_col = next((i for i, h in enumerate(headers) if "wovr" in h), None)
+            stock_col = next((i for i, h in enumerate(headers) if "stock" in h or "mta" in h), None)
 
             for r_idx in range(1, row_count):
                 row = rows.nth(r_idx)
@@ -3890,6 +4051,7 @@ class PpsrPortalDriver:
 
                 ppsr_status = cell_vals[ppsr_col] if (ppsr_col is not None and ppsr_col < len(cell_vals)) else ""
                 wovr_status = cell_vals[wovr_col] if (wovr_col is not None and wovr_col < len(cell_vals)) else ""
+                stock_no = cell_vals[stock_col] if (stock_col is not None and stock_col < len(cell_vals)) else ""
 
                 # Fallback pattern scan if headers weren't standard
                 if not ppsr_status:
@@ -3903,7 +4065,7 @@ class PpsrPortalDriver:
                             wovr_status = val
                             break
 
-                return ppsr_status.strip().upper(), wovr_status.strip().upper()
+                return ppsr_status.strip().upper(), wovr_status.strip().upper(), stock_no.strip()
 
         raise PpsrPortalError(f"Target VIN {target_vin} not found in result table on {page.url}")
 
@@ -4002,6 +4164,9 @@ class RpaWorker:
 
             # Step 2b: Submit & Verify Batch in PPSR-B2G Web Portal via Playwright
             ppsr_result = self.ppsr_portal.submit_and_verify_batch(batch_no, vehicle.vin)
+            if not booking.mta_no and ppsr_result.stock_no:
+                booking.mta_no = ppsr_result.stock_no
+                LOGGER.info("Captured MTA/Stock No=%s from PPSR portal result table for VIN=%s", booking.mta_no, vehicle.vin)
 
             # Step 2c: Sync PPSR/REVS reply back into CarsPlus
             self.carsplus.sync_ppsr_reply(ppsr_result.batch_no, vehicle, booking.mta_no)
