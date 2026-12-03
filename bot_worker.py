@@ -1797,10 +1797,20 @@ class VehicleEmailParser:
             if not mk_match:
                 continue
             after = line[mk_match.end() :].strip()
-            tokens = re.findall(r"[A-Za-z0-9\-]+", after)
+            # Cut off trailing tabular columns (e.g. "2013 RANGE ROVER EVOQUE     PKB698     U39418     $6,100.00")
+            # while allowing a single gap between make and year/description ("RANGE ROVER       2013 RANGE ROVER EVOQUE")
+            col_parts = re.split(r"\s{3,}", after)
+            desc_segment = col_parts[0]
+            if not desc_segment and len(col_parts) > 1:
+                desc_segment = col_parts[1]
+            # Strip repeated make name after an embedded year (e.g. "2013 RANGE ROVER EVOQUE" -> "EVOQUE")
+            desc_clean = re.sub(r"^(?:19[5-9]\d|20[0-4]\d)\s+", "", desc_segment).strip()
+            desc_clean = re.sub(rf"^{re.escape(known_make)}\b\s*", "", desc_clean, flags=re.IGNORECASE).strip()
+            tokens = re.findall(r"[A-Za-z0-9\-]+", desc_clean)
             stop_words = {
                 "white", "black", "silver", "grey", "gray", "red", "blue", "green", "gold", "bronze",
                 "auto", "manual", "spts", "sports", "2wd", "4wd", "awd", "fwd", "rwd", "used", "new",
+                "wholesale", "tax", "invoice", "customer", "copy", "group", "motors", "city",
             }
             model_tokens: List[str] = []
             for tok in tokens[:5]:
@@ -1809,8 +1819,10 @@ class VehicleEmailParser:
                     break
                 if any(low == s.lower() for s in KNOWN_STYLES):
                     break
-                if re.fullmatch(r"\d+(?:st|dr|sp|cyl)", low):
+                if re.fullmatch(r"\d+(?:st|dr|sp|cyl|d)", low):
                     break
+                if re.fullmatch(r"(?:19[5-9]\d|20[0-4]\d)", tok):
+                    continue
                 # Skip internal chassis/series codes like GSU50R when placed between model and trim (e.g. Kluger GSU50R GXL)
                 if model_tokens and re.fullmatch(r"[A-Z]{2,4}\d{2,3}[A-Z]?", tok):
                     continue
@@ -1840,10 +1852,47 @@ class VehicleEmailParser:
         )
         if rego:
             rego = re.split(r"\s{2,}|\(|,", rego)[0].strip().upper()
-            if rego in {"EXPIRY", "EXPIRY:", "NO", "NO:", "NUMBER", "DATE", "STATUS", "NONE"} or len(rego) < 3 or len(rego) > 8:
+            if (
+                rego in {"EXPIRY", "EXPIRY:", "NO", "NO:", "NUMBER", "DATE", "STATUS", "NONE", "OUR", "SALE", "PRICE"}
+                or len(rego) < 3
+                or len(rego) > 8
+                or not any(ch.isdigit() for ch in rego)
+            ):
                 rego = ""
         if not rego and adj_rego:
             rego = adj_rego
+
+        # Tabular invoice header fallback: "DESCRIPTION OF VEHICLE   REGISTRATION No.   OUR REFERENCE   SALE PRICE"
+        if not rego:
+            lines = combined.splitlines()
+            for li, ln in enumerate(lines):
+                hm = re.search(r"REGISTRATION\s*No\.?", ln, re.IGNORECASE)
+                if not hm:
+                    continue
+                col_start = max(0, hm.start() - 6)
+                for next_ln in lines[li + 1 : li + 5]:
+                    if not next_ln.strip():
+                        continue
+                    # 1) Try column-aligned slice under REGISTRATION No.
+                    if len(next_ln) > col_start:
+                        window_slice = next_ln[col_start : hm.end() + 12]
+                        for tok in re.findall(r"\b([A-Z0-9]{5,7})\b", window_slice, re.IGNORECASE):
+                            up = tok.upper()
+                            if any(c.isalpha() for c in up) and any(c.isdigit() for c in up) and not is_valid_vin(up):
+                                rego = up
+                                break
+                    # 2) Fallback: multi-space column token on the vehicle row (skip stock refs like U39418 if another plate exists)
+                    if not rego:
+                        parts = [p.strip() for p in re.split(r"\s{2,}", next_ln.strip()) if p.strip()]
+                        for part in parts[1:]:
+                            up = part.upper()
+                            if re.fullmatch(r"[A-Z]{2,3}\d{2,3}[A-Z]?", up) or re.fullmatch(r"\d{2,3}[A-Z]{2,3}", up):
+                                rego = up
+                                break
+                    if rego:
+                        break
+                if rego:
+                    break
 
         current_year = datetime.now().year
         current_max_year = current_year + 2
@@ -1861,10 +1910,10 @@ class VehicleEmailParser:
         style = _extract_labeled_value(combined, [r"Body\s*Style", r"Style", r"Body\s*Type", r"Body"])
         colour = _extract_labeled_value(combined, [r"Vehicle\s*Colou?r", r"Exterior\s*Colou?r", r"Colour", r"Color"])
 
-        # Price: prioritize Balance Owing / Total Inclusive of GST before generic ex-GST amounts
+        # Price: prioritize Balance Owing / Balance Payable / Total Inclusive of GST before generic ex-GST amounts
         price = ""
         inc_gst_patterns = [
-            re.compile(r"BALANCE\s+OWING\s*[:\-]?\s*\$\s*([\d,]+(?:\.\d{1,2})?)", re.IGNORECASE),
+            re.compile(r"BALANCE\s+(?:OWING|PAYABLE)(?:\s*\([^)]*\))?\s*[:\-]?\s*\$\s*([\d,]+(?:\.\d{1,2})?)", re.IGNORECASE),
             re.compile(r"(?:VEHICLE\s+)?TOTAL\s+INCLUSIVE\s+OF\s+G\.?S\.?T\.?\s*[:\-]?\s*\$\s*([\d,]+(?:\.\d{1,2})?)", re.IGNORECASE),
             re.compile(r"TOTAL\s*\(?INC\.?\s*G\.?S\.?T\.?\)?\s*[:\-]?\s*\$\s*([\d,]+(?:\.\d{1,2})?)", re.IGNORECASE),
         ]
@@ -1882,6 +1931,7 @@ class VehicleEmailParser:
                     r"Purchase\s*Price",
                     r"Agreed\s*Price",
                     r"Buy\s*Price",
+                    r"Sale\s*Price",
                     r"Price(?:\s*\(Inc\.?\s*GST\))?",
                     r"Cost",
                     r"Amount",
@@ -1905,6 +1955,7 @@ class VehicleEmailParser:
 
         # Parse combined vehicle summary line (explicit label, PDF description line, or subject)
         vehicle_line = _extract_labeled_value(combined, [r"Vehicle(?:\s*Details)?", r"Car", r"Description"])
+        matched_desc_line = ""
         if not make:
             pdf_marker = "--- PDF ATTACHMENT:"
             if pdf_marker in combined:
@@ -1915,21 +1966,32 @@ class VehicleEmailParser:
 
             skip_make_line_re = re.compile(
                 r"(?i)^(?:From|To|Cc|Subject|Sent|Vendor|Dealer|Company)\s*:|"
-                r"\b(?:Motor\s+Group|Auto\s+Group|Motors|Automotive|Dealership|Pty\.?\s*Ltd\.?|GM\s+\w+|Manager|Director)\b"
+                r"\b(?:Motor\s+Group|Auto\s+Group|Motors|Automotive|Dealership|Pty\.?\s*Ltd\.?|GM\s+\w+|Manager|Director|"
+                r"Wholesale|Tax\s+Invoice|Customer\s+Copy|Invoice\s+To|BSB|ABN|ACN|Drive\s+the\s+Feeling|@)\b"
             )
+            dealer_keys = set(self.config.vendor_map.keys()) if self.config.vendor_map else set()
             for block in scan_blocks:
                 for ln in block.splitlines():
                     stripped = ln.strip()
                     if not stripped or skip_make_line_re.search(stripped):
                         continue
+                    norm_ln = _normalize_key(stripped)
+                    if norm_ln and any(dk and dk in norm_ln for dk in dealer_keys):
+                        continue
                     found_make, found_model = self._extract_make_model_from_line(stripped)
                     if found_make and found_model:
                         make = found_make
+                        matched_desc_line = stripped
                         if not model:
                             model = found_model
                         break
                 if make:
                     break
+
+        if not year and matched_desc_line:
+            ym = re.search(r"\b(19[5-9]\d|20[0-4]\d)\b", matched_desc_line)
+            if ym and int(ym.group(1)) <= current_max_year:
+                year = ym.group(1)
 
         summary_source = vehicle_line or raw_email.subject
         if summary_source:
@@ -1944,7 +2006,17 @@ class VehicleEmailParser:
                     if not model and found_model:
                         model = found_model
 
-        # Fallback Build/Compliance year from dd/mm/yyyy dates strictly before current year when still blank
+        # Fallback Build/Compliance year from BUILD DATE (dd/mm/yy or dd/mm/yyyy) or dd/mm/yyyy dates before current year
+        if not year:
+            bm = re.search(r"BUILD\s*DATE\s*[:\-]?\s*\d{1,2}/\d{1,2}/(\d{2,4})\b", combined, re.IGNORECASE)
+            if bm:
+                yr_raw = bm.group(1)
+                yr_int = int(yr_raw)
+                if len(yr_raw) == 2:
+                    yr_int = (2000 + yr_int) if yr_int <= (current_max_year % 100) else (1900 + yr_int)
+                if 1970 <= yr_int <= current_max_year:
+                    year = str(yr_int)
+
         if not year:
             past_years = [
                 int(m.group(1))

@@ -759,6 +759,62 @@ def test_parse_mta_from_dialog_text() -> None:
     assert bw.CarsPlusDriver._parse_mta_from_dialog_text("carsplus(v3.43.1) - MTA Numbers") == ""
 
 
+def test_new_england_toyota_wholesale_invoice_extraction(tmp_path: Path) -> None:
+    import json
+
+    cfg = make_test_config(tmp_path, dry_run=True)
+    # Load the real vendor_map.example.json entries
+    raw_map = json.loads(Path("vendor_map.example.json").read_text(encoding="utf-8"))
+    cfg.vendor_map = {
+        bw._normalize_key(k): str(v).strip()
+        for k, v in raw_map.items()
+        if not str(k).startswith("_") and str(v).strip()
+    }
+    parser = bw.VehicleEmailParser(cfg)
+    raw = bw.RawEmail(
+        uid="601",
+        message_id="<net-inv-001@example.com>",
+        sender="Titles <titles@valleyauctions.com.au>",
+        subject="Fw: Wholesale Tax Invoice WI32000271",
+        date="Thu, 03 Dec 2026 16:00:00 +1100",
+        body_text=(
+            "--- PDF ATTACHMENT: WI32000271.pdf ---\n"
+            "New England Toyota                  WHOLESALE TAX INVOICE\n"
+            "Drive the Feeling          TOYOTA\n"
+            "SERVCO AUSTRALIA TAMWORTH PTY LTD\n"
+            "91 Markham Street, Armidale NSW 2350          Customer Copy\n"
+            "T: (02) 6774 9777 E: salesarm@newenglandtoyota.com.au\n"
+            "ABN: 28 628 011 905 MD:071585 MVRL:55580\n"
+            "National Australia Bank\n"
+            "BSB: 084-004  Acc No: 70-929-0754\n"
+            "INVOICE TO\n"
+            "VALLEY MOTOR AUCTIONS\n"
+            "Dealer Licence No. MD12913   Customer No. 11655\n"
+            "DESCRIPTION OF VEHICLE                         REGISTRATION No.   OUR REFERENCE   SALE PRICE\n"
+            "RANGE ROVER       2013 RANGE ROVER EVOQUE      PKB698             U39418          $6,100.00\n"
+            "SD4 PURE 6 SP AUTOMATIC 5D WAGON DT4 DIESEL\n"
+            "VIN: SALVA2AE5DH778772\n"
+            "ENGINE: DZ784140865224DT\n"
+            "BUILD DATE: 01/04/13\n"
+            "ODO: 140000\n"
+            "PPSR: 916765512\n"
+            "Balance Payable (Includes GST)   $6,100.00\n"
+            "GST Amount                       $554.55\n"
+        ),
+    )
+    v = parser.extract(raw)
+    assert v.account_key == "071585"
+    assert v.vin == "SALVA2AE5DH778772"
+    assert v.rego == "PKB698"
+    assert v.year == "2013"
+    assert v.make.upper() == "RANGE ROVER"
+    assert v.model.upper() == "EVOQUE"
+    assert v.style.upper() == "WAGON"
+    assert v.price == "6100.00"
+    assert v.has_tax_invoice is True
+
+
+
 
 
 
