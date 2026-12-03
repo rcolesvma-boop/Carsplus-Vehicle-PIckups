@@ -85,7 +85,7 @@ DEFAULT_UI_SELECTORS: Dict[str, Dict[str, Any]] = {
         "account_search_btn": {"title_re": r".*Search.*", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*"},
         "search_find_by": {"class_name_re": r".*Combo.*", "found_index": 0},
         "search_text": {"class_name_re": r"^(?:ThunderRT6TextBox|AfxOleControl42)$", "found_index": 0},
-        "search_go_btn": {"title_re": r".*(?:Find|Search|Go).*", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*", "found_index": 0},
+        "search_go_btn": {"title_re": r".*(?:&?Refresh|&?Find|&?Search|&?Go).*", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*", "found_index": 0},
         "search_results_list": {"class_name_re": r".*(?:TG60\.ApexGridOleDB32\.20|ApexGrid|Grid|ListView|ListBox).*", "found_index": 0},
         "tab_control": {"class_name": "SSTabCtlWndClass", "rel_y": 103, "rel_x": 9},
         "vehicle_grid": {"class_name": "TG60.ApexGridOleDB32.20", "control_id": 1},
@@ -2555,24 +2555,26 @@ class CarsPlusDriver:
 
         search_win = self._wait_window("search_window")
         self._set_combo(search_win, "search_find_by", "Dealers by Name")
-        self._set_edit(search_win, "search_text", vendor_name, press_tab=False, press_enter=True)
+        self._set_edit(search_win, "search_text", vendor_name, press_tab=False, press_enter=False)
 
         try:
-            self._find_control(search_win, "search_go_btn", timeout=1.5).click_input()
-        except Exception:
-            pass
-        self._pause(1.5)
+            self._find_control(search_win, "search_go_btn", timeout=4.0).click_input()
+            LOGGER.info("Clicked Refresh on CarsPlus Search window.")
+        except Exception as exc:
+            LOGGER.warning("Refresh/Find button not found on Search window (%s); sending F5/Enter fallback.", exc)
+            search_win.type_keys("{F5}")
+        self._pause(1.8)
 
         # Select first result row in ApexGrid / list and confirm
         try:
             results_ctrl = self._find_control(search_win, "search_results_list", timeout=4.0)
             r_wrapper = results_ctrl.wrapper_object() if hasattr(results_ctrl, "wrapper_object") else results_ctrl
-            r_wrapper.click_input(coords=(40, 36))
+            r_wrapper.click_input(coords=(60, 36))
             self._pause(0.4)
-            r_wrapper.type_keys("{ENTER}")
+            r_wrapper.double_click_input(coords=(60, 36))
         except Exception:
             pass
-        self._pause(0.6)
+        self._pause(0.8)
         try:
             if search_win.exists(timeout=1.0):
                 self._find_control(search_win, "ok_btn", timeout=3.0).click_input()
