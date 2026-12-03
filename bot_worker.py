@@ -1428,18 +1428,61 @@ class CarsPlusDriver:
 
     def inspect_ui(self, output_path: Path) -> Path:
         """Utility command to dump CarsPlus Win32 control identifiers on Windows."""
-        Application, Desktop = self._import_pywinauto()
+        Application, _ = self._import_pywinauto()
         app = Application(backend="win32").connect(
             title_re=self.config.carsplus_window_title_re,
             timeout=self.config.ui_timeout_seconds,
         )
         output_path.parent.mkdir(parents=True, exist_ok=True)
+        skip_classes = {"tooltips_class32", "msctfime ui", "ime", "tapplication"}
         lines: List[str] = []
-        for idx, win in enumerate(app.windows()):
-            lines.append(f"=== Window #{idx}: {win.window_text()!r} (class={win.class_name()!r}) ===")
+
+        for idx, win in enumerate(app.windows(visible_only=True)):
+            cls_name = ""
+            title = ""
+            try:
+                cls_name = win.class_name() or ""
+                title = win.window_text() or ""
+            except Exception:
+                continue
+            if cls_name.lower() in skip_classes:
+                continue
+
+            lines.append(
+                f"=== Window #{idx}: title={title!r} class={cls_name!r} handle={hex(win.handle)} ==="
+            )
+            try:
+                menu_items = win.menu_items()
+                if menu_items:
+                    lines.append(f"Menu items: {menu_items}")
+            except Exception:
+                pass
+
             sub_path = output_path.with_name(f"{output_path.stem}_win{idx}.txt")
-            win.print_control_identifiers(filename=str(sub_path))
-            lines.append(sub_path.read_text(encoding="utf-8", errors="replace"))
+            try:
+                spec = app.window(handle=win.handle)
+                spec.print_control_identifiers(filename=str(sub_path))
+                lines.append(sub_path.read_text(encoding="utf-8", errors="replace"))
+            except Exception as exc:
+                lines.append(f"[print_control_identifiers failed: {exc}]")
+                try:
+                    for child in win.descendants():
+                        try:
+                            lines.append(
+                                f"  child: class={child.class_name()!r} text={child.window_text()!r} "
+                                f"ctrl_id={child.control_id()} rect={child.rectangle()}"
+                            )
+                        except Exception:
+                            continue
+                except Exception as desc_exc:
+                    lines.append(f"[descendants failed: {desc_exc}]")
+            finally:
+                try:
+                    if sub_path.exists():
+                        sub_path.unlink()
+                except Exception:
+                    pass
+
         output_path.write_text("\n\n".join(lines), encoding="utf-8")
         return output_path
 
