@@ -70,41 +70,41 @@ DEFAULT_UI_SELECTORS: Dict[str, Dict[str, Any]] = {
     "pickups_window": {"title_re": r".*Pickup.*"},
     "search_window": {"title_re": r".*Search.*"},
     "ppsr_create_batch_window": {"title_re": r".*Vehicle\s*-\s*PPSR\s*-\s*Create\s*Batch.*"},
-    "ppsr_reply_window": {"title_re": r".*(?:Process\s*REVS\s*Reply|PPSR\s*-\s*Batch\s*Details).*"},
+    "ppsr_reply_window": {"title_re": r".*(?:Process\s*REVS\s*Reply|PPSR\s*-\s*Batch\s*Details|View\s*PPSR\s*Batch).*"},
     "alter_payment_search_window": {"title_re": r".*Alter\s*Payment\s*Status(?!.*Change).*"},
     "alter_payment_change_window": {"title_re": r".*Alter\s*Payment\s*Status\s*-\s*Change.*"},
     "controls": {
-        # Step 1: Pickups header controls
+        # Step 1: Pickups header controls (VB6 ThunderRT6 / AfxOleControl42 / ApexGrid)
         "account_type": {"title_re": r".*Account\s*Type.*", "class_name_re": r".*Combo.*"},
         "division": {"title_re": r".*Division.*", "class_name_re": r".*Combo.*"},
         "category": {"title_re": r".*Category.*", "class_name_re": r".*Combo.*"},
         "purch_cons": {"title_re": r".*Purch\.?/Cons\.?.*", "class_name_re": r".*Combo.*"},
-        "account_key": {"title_re": r".*Account\s*Key.*", "class_name_re": r".*Edit.*"},
-        "account_search_btn": {"title_re": r".*Search.*", "class_name_re": r".*Button.*"},
+        "account_key": {"title_re": r".*Account\s*Key.*", "class_name_re": r".*(?:Edit|ThunderRT6TextBox|AfxOleControl42).*"},
+        "account_search_btn": {"title_re": r".*Search.*", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*"},
         "search_find_by": {"title_re": r".*Find\s*By.*", "class_name_re": r".*Combo.*"},
-        "search_text": {"title_re": r".*(?:Search|Find|Look\s*for|Value).*", "class_name_re": r".*Edit.*"},
-        "search_go_btn": {"title_re": r".*(?:Find|Search|Go).*", "class_name_re": r".*Button.*"},
-        "search_results_list": {"class_name_re": r".*(?:Grid|ListView|ListBox).*"},
-        "tab_control": {"class_name_re": r".*(?:TabControl|TPageControl).*"},
-        "vehicle_grid": {"class_name_re": r".*(?:Grid|ListView).*"},
-        "mta_no_field": {"title_re": r".*(?:MTA\s*No|Stock\s*No).*", "class_name_re": r".*(?:Edit|Static).*"},
+        "search_text": {"title_re": r".*(?:Search|Find|Look\s*for|Value).*", "class_name_re": r".*(?:Edit|ThunderRT6TextBox|AfxOleControl42).*"},
+        "search_go_btn": {"title_re": r".*(?:Find|Search|Go).*", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*"},
+        "search_results_list": {"class_name_re": r".*(?:ApexGrid|Grid|ListView|ListBox).*"},
+        "tab_control": {"class_name_re": r".*(?:TabStripWndClass|TabControl|TPageControl).*"},
+        "vehicle_grid": {"class_name_re": r".*(?:TG60\.ApexGridOleDB32\.20|ApexGrid|Grid|ListView).*"},
+        "mta_no_field": {"title_re": r".*(?:MTA\s*No|Stock\s*No).*", "class_name_re": r".*(?:Edit|ThunderRT6TextBox|AfxOleControl42|Static).*"},
         # Step 2: New PPSR Batch
         "batch_type": {"title_re": r".*Batch\s*Type.*", "class_name_re": r".*Combo.*"},
-        "get_batch_btn": {"title_re": r".*Get\s*Batch.*", "class_name_re": r".*Button.*"},
-        "batch_no_field": {"title_re": r".*Batch\s*(?:No|Num|Number).*", "class_name_re": r".*(?:Edit|Static).*"},
-        "batch_grid": {"class_name_re": r".*(?:Grid|ListView).*"},
-        "process_reply_btn": {"title_re": r".*(?:Process|Sync|Import|Apply|OK).*", "class_name_re": r".*Button.*"},
+        "get_batch_btn": {"title_re": r".*Get\s*Batch.*", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*"},
+        "batch_no_field": {"title_re": r".*Batch\s*(?:No|Num|Number).*", "class_name_re": r".*(?:Edit|ThunderRT6TextBox|AfxOleControl42|Static).*"},
+        "batch_grid": {"class_name_re": r".*(?:TG60\.ApexGridOleDB32\.20|ApexGrid|Grid|ListView).*"},
+        "process_reply_btn": {"title_re": r".*(?:Process|Sync|Import|Apply|OK).*", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*"},
         # Step 3: Alter Payment Status
-        "payment_mta_search": {"title_re": r".*MTA\s*(?:No|Number).*", "class_name_re": r".*Edit.*"},
-        "payment_rego_search": {"title_re": r".*Reg(?:o|istration).*", "class_name_re": r".*Edit.*"},
+        "payment_mta_search": {"title_re": r".*MTA\s*(?:No|Number).*", "class_name_re": r".*(?:Edit|ThunderRT6TextBox|AfxOleControl42).*"},
+        "payment_rego_search": {"title_re": r".*Reg(?:o|istration).*", "class_name_re": r".*(?:Edit|ThunderRT6TextBox|AfxOleControl42).*"},
         "tax_invoice_status": {"title_re": r".*Tax\s*Invoice.*"},
         "stat_dec_status": {"title_re": r".*Stat\s*Dec.*"},
         "dispute_status": {"title_re": r".*Dispute.*"},
         "ppsr_status_field": {"title_re": r".*PPSR\s*Status.*"},
         "payment_status_field": {"title_re": r".*Payment\s*Status.*"},
-        "update_btn": {"title_re": r"^&?Update$", "class_name_re": r".*Button.*"},
-        "ok_btn": {"title_re": r"^&?OK$", "class_name_re": r".*Button.*"},
-        "cancel_btn": {"title_re": r"^&?Cancel$", "class_name_re": r".*Button.*"},
+        "update_btn": {"title_re": r"^&?Update$", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*"},
+        "ok_btn": {"title_re": r"^&?OK$", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*"},
+        "cancel_btn": {"title_re": r"^&?Cancel$", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*"},
     },
 }
 
@@ -1321,6 +1321,12 @@ class CarsPlusDriver:
             )
             self._main_win = self._app.window(title_re=self.config.carsplus_window_title_re)
             self._main_win.wait("exists visible ready", timeout=self.config.ui_timeout_seconds)
+            try:
+                if self._main_win.is_minimized():
+                    self._main_win.restore()
+                    self._pause()
+            except Exception:
+                pass
             self._main_win.set_focus()
             self._pause()
 
@@ -1335,12 +1341,18 @@ class CarsPlusDriver:
         last_err: Optional[Exception] = None
 
         while time.monotonic() < deadline:
-            for root in (self._app, Desktop(backend="win32")):
-                if root is None:
-                    continue
+            candidates: List[Any] = []
+            # VB6 MDI child forms (ThunderRT6FormDC) live inside main_win -> MDIClient
+            if self._main_win is not None:
+                candidates.append(("mdi_child", lambda: self._main_win.child_window(**spec)))
+            if self._app is not None:
+                candidates.append(("app_top", lambda: self._app.window(**spec)))
+            candidates.append(("desktop", lambda: Desktop(backend="win32").window(**spec)))
+
+            for _src, getter in candidates:
                 try:
-                    win = root.window(**spec)
-                    if win.exists(timeout=0.5) and win.is_visible():
+                    win = getter()
+                    if win.exists(timeout=0.35) and win.is_visible():
                         win.wait("ready", timeout=2.0)
                         win.set_focus()
                         self._pause(0.5)
@@ -1427,19 +1439,66 @@ class CarsPlusDriver:
         return "\n".join(chunks)
 
     def inspect_ui(self, output_path: Path) -> Path:
-        """Utility command to dump CarsPlus Win32 control identifiers on Windows."""
+        """Utility command to dump CarsPlus VB6/Win32 control IDs & coordinates on Windows."""
         Application, _ = self._import_pywinauto()
         app = Application(backend="win32").connect(
             title_re=self.config.carsplus_window_title_re,
             timeout=self.config.ui_timeout_seconds,
         )
+        main_spec = app.window(title_re=self.config.carsplus_window_title_re)
+        try:
+            if main_spec.is_minimized():
+                main_spec.restore()
+                time.sleep(0.6)
+        except Exception:
+            pass
+
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        skip_classes = {"tooltips_class32", "msctfime ui", "ime", "tapplication"}
+        skip_classes = {"tooltips_class32", "msctfime ui", "ime", "tapplication", "thunderrt6main"}
         lines: List[str] = []
 
+        def _dump_form_controls(form_wrapper: Any, header: str) -> None:
+            lines.append(header)
+            try:
+                frect = form_wrapper.rectangle()
+            except Exception:
+                frect = None
+            rows: List[Tuple[int, int, str]] = []
+            seen_handles: set[int] = set()
+            try:
+                for child in form_wrapper.descendants():
+                    try:
+                        h = child.handle
+                        if h in seen_handles:
+                            continue
+                        seen_handles.add(h)
+                        if not child.is_visible():
+                            continue
+                        cls = child.class_name() or ""
+                        if cls.lower() in {"scrollbar"}:
+                            continue
+                        txt = (child.window_text() or "").replace("\r", " ").replace("\n", " ")
+                        cid = child.control_id()
+                        r = child.rectangle()
+                        rel_x = (r.left - frect.left) if frect else r.left
+                        rel_y = (r.top - frect.top) if frect else r.top
+                        w = r.width()
+                        h_px = r.height()
+                        rows.append(
+                            (
+                                rel_y,
+                                rel_x,
+                                f"  y={rel_y:4d} x={rel_x:4d} ({w:4d}x{h_px:3d}) | ctrl_id={cid:<5} | class={cls:<26} | text={txt!r}",
+                            )
+                        )
+                    except Exception:
+                        continue
+            except Exception as exc:
+                lines.append(f"  [descendants error: {exc}]")
+            rows.sort(key=lambda item: (item[0], item[1]))
+            lines.extend(item[2] for item in rows)
+
         for idx, win in enumerate(app.windows(visible_only=True)):
-            cls_name = ""
-            title = ""
             try:
                 cls_name = win.class_name() or ""
                 title = win.window_text() or ""
@@ -1448,42 +1507,30 @@ class CarsPlusDriver:
             if cls_name.lower() in skip_classes:
                 continue
 
-            lines.append(
-                f"=== Window #{idx}: title={title!r} class={cls_name!r} handle={hex(win.handle)} ==="
-            )
-            try:
-                menu_items = win.menu_items()
-                if menu_items:
-                    lines.append(f"Menu items: {menu_items}")
-            except Exception:
-                pass
-
-            sub_path = output_path.with_name(f"{output_path.stem}_win{idx}.txt")
-            try:
-                spec = app.window(handle=win.handle)
-                spec.print_control_identifiers(filename=str(sub_path))
-                lines.append(sub_path.read_text(encoding="utf-8", errors="replace"))
-            except Exception as exc:
-                lines.append(f"[print_control_identifiers failed: {exc}]")
+            if cls_name == "ThunderRT6MDIForm":
+                lines.append(f"=== MDI Parent #{idx}: title={title!r} class={cls_name!r} handle={hex(win.handle)} ===")
+                # Inspect each visible MDI child form (ThunderRT6FormDC) separately
                 try:
-                    for child in win.descendants():
+                    for child in win.descendants(class_name="ThunderRT6FormDC"):
                         try:
-                            lines.append(
-                                f"  child: class={child.class_name()!r} text={child.window_text()!r} "
-                                f"ctrl_id={child.control_id()} rect={child.rectangle()}"
+                            if not child.is_visible():
+                                continue
+                            ctitle = child.window_text() or ""
+                            _dump_form_controls(
+                                child,
+                                f"\n--- MDI Child Form: title={ctitle!r} class={child.class_name()!r} handle={hex(child.handle)} ---",
                             )
                         except Exception:
                             continue
-                except Exception as desc_exc:
-                    lines.append(f"[descendants failed: {desc_exc}]")
-            finally:
-                try:
-                    if sub_path.exists():
-                        sub_path.unlink()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    lines.append(f"  [MDI child scan error: {exc}]")
+            else:
+                _dump_form_controls(
+                    win,
+                    f"\n=== Top-Level/Modal Window #{idx}: title={title!r} class={cls_name!r} handle={hex(win.handle)} ===",
+                )
 
-        output_path.write_text("\n\n".join(lines), encoding="utf-8")
+        output_path.write_text("\n".join(lines), encoding="utf-8")
         return output_path
 
     # ------------------------------------------------------------------
@@ -1761,8 +1808,8 @@ class CarsPlusDriver:
         try:
             self._menu_or_hotkey("Daily Jobs->PPSR - WOVR->Process REVS Reply")
         except Exception:
-            LOGGER.info("Falling back to 'Daily Jobs->PPSR - WOVR->PPSR - Batch Details'")
-            self._menu_or_hotkey("Daily Jobs->PPSR - WOVR->PPSR - Batch Details")
+            LOGGER.info("Falling back to 'Daily Jobs->PPSR - WOVR->View PPSR Batch'")
+            self._menu_or_hotkey("Daily Jobs->PPSR - WOVR->View PPSR Batch")
 
         reply_win = self._wait_window("ppsr_reply_window")
         if batch_no:
