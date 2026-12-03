@@ -1241,9 +1241,17 @@ class GraphEmailMonitor:
             extra_headers={"Prefer": 'outlook.body-content-type="text"'},
         )
 
+        raw_items = data.get("value", [])
         filter_to = (self.config.email_filter_to or "").strip().lower()
+        LOGGER.info(
+            "Graph poll (%s / folder=%s): %d unread message(s) returned before EMAIL_FILTER_TO=%r.",
+            self._mailbox_prefix(),
+            self.config.imap_mailbox or "INBOX",
+            len(raw_items),
+            filter_to,
+        )
         results: List[RawEmail] = []
-        for item in data.get("value", []):
+        for item in raw_items:
             if filter_to:
                 recipients = (item.get("toRecipients") or []) + (item.get("ccRecipients") or [])
                 addrs = {
@@ -1251,6 +1259,12 @@ class GraphEmailMonitor:
                     for r in recipients
                 }
                 if filter_to not in addrs:
+                    LOGGER.info(
+                        "Skipping unread email Subject=%r (To/Cc=%s) — does not match EMAIL_FILTER_TO=%r.",
+                        item.get("subject"),
+                        sorted(addrs),
+                        filter_to,
+                    )
                     continue
 
             msg_id = str(item.get("id") or "")
