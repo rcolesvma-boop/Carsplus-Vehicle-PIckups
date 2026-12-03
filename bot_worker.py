@@ -1859,19 +1859,33 @@ class VehicleEmailParser:
                 amounts.sort(key=lambda pair: pair[0], reverse=True)
                 price = amounts[0][1]
 
-        # Parse combined vehicle summary line (explicit label, PDF description line starting with Make, or subject)
+        # Parse combined vehicle summary line (explicit label, PDF description line, or subject)
         vehicle_line = _extract_labeled_value(combined, [r"Vehicle(?:\s*Details)?", r"Car", r"Description"])
         if not make:
-            # Scan PDF/email lines for a line starting with a known Make (e.g. "TOYOTA Kluger GSU50R GXL Wagon ...")
-            for ln in combined.splitlines():
-                stripped = ln.strip()
-                if any(re.match(rf"^{re.escape(mk)}\b", stripped, re.IGNORECASE) for mk in KNOWN_MAKES):
+            pdf_marker = "--- PDF ATTACHMENT:"
+            if pdf_marker in combined:
+                pdf_part = combined.split(pdf_marker, 1)[1]
+                scan_blocks = [pdf_part, combined]
+            else:
+                scan_blocks = [combined]
+
+            skip_make_line_re = re.compile(
+                r"(?i)^(?:From|To|Cc|Subject|Sent|Vendor|Dealer|Company)\s*:|"
+                r"\b(?:Motor\s+Group|Auto\s+Group|Motors|Automotive|Dealership|Pty\.?\s*Ltd\.?|GM\s+\w+|Manager|Director)\b"
+            )
+            for block in scan_blocks:
+                for ln in block.splitlines():
+                    stripped = ln.strip()
+                    if not stripped or skip_make_line_re.search(stripped):
+                        continue
                     found_make, found_model = self._extract_make_model_from_line(stripped)
-                    if found_make:
+                    if found_make and found_model:
                         make = found_make
-                        if not model and found_model:
+                        if not model:
                             model = found_model
                         break
+                if make:
+                    break
 
         summary_source = vehicle_line or raw_email.subject
         if summary_source:

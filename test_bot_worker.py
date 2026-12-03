@@ -229,7 +229,7 @@ def test_extracts_titan_dms_pdf_invoice_forwarded_by_titles(tmp_path: Path) -> N
             "$909.09\n"
             "$9,090.91\n"
             "$10,000.00\n"
-            "TOYOTA Kluger GSU50R GXL Wagon 7st 5dr Spts Auto 8sp 2WD 3.5i $9,090.91\n"
+            "USED VEHICLE       TOYOTA Kluger GSU50R GXL Wagon 7st 5dr Spts Auto 8sp 2WD 3.5i   $9,090.91\n"
             "Vehicle Colour: Silver\n"
             "GOODS WILL BE DELIVERED ON RECEIPT OF BALANCE OWING $10,000.00\n"
             "Account:Axprey Pty Ltd NAB BSB:\n"
