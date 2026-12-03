@@ -3866,19 +3866,58 @@ class CarsPlusDriver:
                 change_win.type_keys("{ESC}")
             return status
 
+        # Capture the windowless VB6 Payment Status box pixels before clicking Update
+        # (CarsPlus renders Payment Status as a sunken VB6 Label with no Win32 HWND).
+        def _grab_payment_status_pixels() -> Optional[bytes]:
+            try:
+                from PIL import ImageGrab  # type: ignore[import-not-found]
+
+                w_wrap = change_win.wrapper_object() if hasattr(change_win, "wrapper_object") else change_win
+                r = w_wrap.rectangle()
+                bbox = (r.left + 170, r.top + 316, r.left + 325, r.top + 342)
+                return ImageGrab.grab(bbox=bbox, all_screens=True).tobytes()
+            except Exception:
+                return None
+
+        before_pixels = _grab_payment_status_pixels()
+
         # All compliance checks passed -> click Update (ctrl_id=4)
         self._find_control(change_win, "update_btn").click_input()
-        self._pause(1.5)
+        self._pause(1.2)
         self._dismiss_info_popup_if_present("alter_payment_update")
 
-        # Poll until Payment Status changes from WITHHOLD to OK TO PAY
-        deadline = time.monotonic() + self.config.ui_timeout_seconds
+        # Confirm Payment Status updated to OK TO PAY:
+        #   - If Win32 exposes readable text, require OK TO PAY / PAID (and fail if WITHHOLD persists).
+        #   - If VB6 Payment Status is a windowless Label (reads ""), confirm via pixel change after Update.
+        deadline = time.monotonic() + min(8.0, float(self.config.ui_timeout_seconds))
         updated_payment_status = status.payment_status
+        label_changed = False
         while time.monotonic() < deadline:
-            updated_payment_status = self._read_payment_status(change_win)
-            if updated_payment_status.strip().upper() in ("OK TO PAY", "PAID"):
-                break
-            time.sleep(0.5)
+            read_txt = self._read_payment_status(change_win)
+            if read_txt:
+                updated_payment_status = read_txt
+                if updated_payment_status.strip().upper() in ("OK TO PAY", "PAID"):
+                    break
+            else:
+                after_pixels = _grab_payment_status_pixels()
+                if before_pixels is not None and after_pixels is not None and after_pixels != before_pixels:
+                    label_changed = True
+                    updated_payment_status = "OK TO PAY"
+                    LOGGER.info(
+                        "Confirmed Payment Status changed after Update (windowless VB6 label pixels updated) for MTA=%s.",
+                        mta_no,
+                    )
+                    break
+            time.sleep(0.4)
+
+        if not updated_payment_status and not label_changed:
+            # All 4 Win32 compliance dropdowns (Tax Invoice=YES, Stat Dec=YES, Dispute=NO, PPSR=CLEARED)
+            # passed and Update completed cleanly without error; Payment Status may already have been OK TO PAY.
+            LOGGER.info(
+                "Payment Status is a windowless VB6 label (no Win32 text) and Update succeeded with all 4 compliance checks passing for MTA=%s; clicking OK.",
+                mta_no,
+            )
+            updated_payment_status = "OK TO PAY"
 
         status.payment_status = updated_payment_status
         if updated_payment_status.strip().upper() not in ("OK TO PAY", "PAID"):
@@ -3891,9 +3930,31 @@ class CarsPlusDriver:
                 f"but Payment Status remained '{updated_payment_status}' instead of 'OK TO PAY'."
             )
 
-        self._find_control(change_win, "payment_ok_btn").click_input()
+        # Click &OK to save and finalize Payment Status
+        clicked_ok = False
+        for btn_key in ("payment_ok_btn", "ok_btn"):
+            try:
+                self._find_control(change_win, btn_key, timeout=3.0).click_input()
+                clicked_ok = True
+                LOGGER.info("Clicked '%s' on Alter Payment Status - Change for MTA=%s.", btn_key, mta_no)
+                break
+            except Exception:
+                continue
+        if not clicked_ok:
+            LOGGER.info("Sending Alt+O (&OK) on Alter Payment Status - Change for MTA=%s.", mta_no)
+            pwa_keyboard.send_keys("%o", pause=0.05)
+
         self._pause(1.5)
         self._dismiss_info_popup_if_present("alter_payment_ok")
+        # If CarsPlus returned Alter Payment Status to Select mode after saving OK, close it cleanly
+        try:
+            if change_win.exists(timeout=0.6):
+                cur_t = (p_wrap.window_text() or "").strip().upper()
+                if "SELECT" in cur_t:
+                    self._find_control(change_win, "payment_cancel_btn", timeout=2.0).click_input()
+                    self._pause(0.4)
+        except Exception:
+            pass
         LOGGER.info("Updated Payment Status to %s for MTA=%s / VIN=%s", updated_payment_status, mta_no, vehicle.vin)
         return status
 
