@@ -3450,9 +3450,14 @@ class CarsPlusDriver:
                     continue
                 dlg_text = self._read_window_all_text(dlg)
                 if dlg_text:
-                    # Never capture a historical MTA No from a "processed before" warning
-                    if "processed before" in dlg_text.lower() or "previous registration" in dlg_text.lower():
-                        LOGGER.info("Dismissing prior-vehicle warning during save: %s", dlg_text)
+                    # Never capture a historical MTA No from a "processed before" warning or missing report prompt
+                    low_dlg = dlg_text.lower()
+                    if (
+                        "processed before" in low_dlg
+                        or "previous registration" in low_dlg
+                        or ("report key" in low_dlg and "could not be found" in low_dlg)
+                    ):
+                        LOGGER.info("Dismissing CarsPlus warning during save: %s", dlg_text)
                         try:
                             self._find_control(dlg, "ok_btn", timeout=2.0).click_input()
                         except Exception:
