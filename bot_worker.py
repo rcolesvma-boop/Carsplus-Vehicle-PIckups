@@ -18,12 +18,14 @@ Run safely in dry-run mode first:
 from __future__ import annotations
 
 import argparse
+import base64
 import email
 import email.header
 import email.message
 import email.utils
 import html
 import imaplib
+import io
 import json
 import logging
 import logging.handlers
@@ -695,6 +697,24 @@ def _strip_html(raw_html: str) -> str:
     return "\n".join(ln for ln in lines if ln)
 
 
+def _extract_pdf_text(pdf_bytes: bytes, filename: str = "attachment.pdf") -> str:
+    try:
+        from pypdf import PdfReader  # type: ignore[import-not-found]
+    except ImportError:
+        LOGGER.warning("pypdf not installed; cannot extract text from PDF '%s'. Run: pip install -r requirements.txt", filename)
+        return ""
+    try:
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        pages = [(p.extract_text() or "").strip() for p in reader.pages]
+        text = "\n".join(p for p in pages if p)
+        if not text:
+            LOGGER.warning("PDF '%s' contained no selectable text (may be a scanned image).", filename)
+        return text
+    except Exception as exc:
+        LOGGER.warning("Failed to extract text from PDF '%s': %s", filename, exc)
+        return ""
+
+
 def parse_raw_email_bytes(raw_bytes: bytes, uid: str = "0") -> RawEmail:
     msg = email.message_from_bytes(raw_bytes)
     subject = _decode_mime_header(msg.get("Subject"))
@@ -715,9 +735,14 @@ def parse_raw_email_bytes(raw_bytes: bytes, uid: str = "0") -> RawEmail:
             if payload is None:
                 continue
             charset = part.get_content_charset() or "utf-8"
-            if "attachment" in disposition:
-                if filename.lower().endswith((".txt", ".csv")):
+            if "attachment" in disposition or filename:
+                lower_fn = filename.lower()
+                if lower_fn.endswith((".txt", ".csv")):
                     attachment_text_chunks.append(payload.decode(charset, errors="replace"))
+                elif lower_fn.endswith(".pdf") or content_type == "application/pdf":
+                    pdf_txt = _extract_pdf_text(payload, filename=filename or "attachment.pdf")
+                    if pdf_txt:
+                        attachment_text_chunks.append(f"[PDF: {filename}]\n{pdf_txt}")
                 continue
             if content_type == "text/plain":
                 plain_chunks.append(payload.decode(charset, errors="replace"))
@@ -1222,6 +1247,40 @@ class GraphEmailMonitor:
                 LOGGER.debug("Graph folder lookup failed on %s: %s", list_url, exc)
         return urllib.parse.quote(folder)
 
+    def _fetch_attachments_text(self, token: str, msg_id: str) -> str:
+        att_url = f"{self._mailbox_prefix()}/messages/{urllib.parse.quote(msg_id)}/attachments"
+        try:
+            att_data = _graph_api_request("GET", att_url, token=token)
+        except Exception as exc:
+            LOGGER.warning("Failed to fetch attachments for Graph message %s: %s", msg_id[:24], exc)
+            return ""
+
+        chunks: List[str] = []
+        for att in att_data.get("value", []):
+            odata_type = str(att.get("@odata.type") or "")
+            if "fileAttachment" not in odata_type:
+                continue
+            name = str(att.get("name") or "")
+            content_type = str(att.get("contentType") or "").lower()
+            content_b64 = att.get("contentBytes")
+            if not content_b64:
+                continue
+            try:
+                raw_bytes = base64.b64decode(content_b64)
+            except Exception:
+                continue
+            lower_name = name.lower()
+            if lower_name.endswith(".pdf") or content_type == "application/pdf":
+                pdf_txt = _extract_pdf_text(raw_bytes, filename=name or "attachment.pdf")
+                if pdf_txt:
+                    LOGGER.info("Extracted %d chars from PDF attachment %r.", len(pdf_txt), name)
+                    chunks.append(f"--- PDF ATTACHMENT: {name} ---\n{pdf_txt}")
+            elif lower_name.endswith((".txt", ".csv")):
+                txt = raw_bytes.decode("utf-8", errors="replace").strip()
+                if txt:
+                    chunks.append(f"--- ATTACHMENT: {name} ---\n{txt}")
+        return "\n\n".join(chunks)
+
     def fetch_unread(self) -> List[RawEmail]:
         token = self.auth.get_access_token(allow_interactive=True)
         folder_id = self._resolve_folder_id(token)
@@ -1230,7 +1289,7 @@ class GraphEmailMonitor:
                 "$filter": "isRead eq false",
                 "$orderby": "receivedDateTime asc",
                 "$top": "25",
-                "$select": "id,internetMessageId,subject,from,toRecipients,ccRecipients,receivedDateTime,body,bodyPreview",
+                "$select": "id,internetMessageId,subject,from,toRecipients,ccRecipients,receivedDateTime,hasAttachments,body,bodyPreview",
             }
         )
         url = f"{self._mailbox_prefix()}/mailFolders/{folder_id}/messages?{params}"
@@ -1284,6 +1343,11 @@ class GraphEmailMonitor:
                 body_text = _strip_html(body_content)
             else:
                 body_text = body_content or str(item.get("bodyPreview") or "").strip()
+
+            if item.get("hasAttachments"):
+                att_text = self._fetch_attachments_text(token, msg_id)
+                if att_text:
+                    body_text = f"{body_text}\n\n{att_text}".strip()
 
             results.append(
                 RawEmail(
@@ -3114,6 +3178,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.graph_login:
         config.email_backend = "graph"
         monitor = GraphEmailMonitor(config)
+        token = monitor.auth.get_access_token(allow_interactive=True)
+        try:
+            parts = token.split(".")
+            if len(parts) >= 2:
+                padded = parts[1] + "=" * (-len(parts[1]) % 4)
+                claims = json.loads(base64.urlsafe_b64decode(padded).decode("utf-8", errors="replace"))
+                LOGGER.info(
+                    "Graph token acquired | signed_in=%s | scopes=%s | roles=%s",
+                    claims.get("upn") or claims.get("unique_name") or claims.get("appid"),
+                    claims.get("scp", ""),
+                    claims.get("roles", []),
+                )
+        except Exception:
+            pass
         unread = monitor.fetch_unread()
         LOGGER.info(
             "Microsoft Graph login succeeded for %s! Found %d unread email(s). Token cached at %s",
