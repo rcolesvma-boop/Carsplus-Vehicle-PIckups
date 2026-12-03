@@ -1,9 +1,8 @@
 {
-  "_comment": "Map normalized dealer/vendor names to CarsPlus AccountKey values. Copy to vendor_map.json and update VENDOR_MAP_FILE in config.env.",
+  "_comment": "Map normalized dealer/vendor names to CarsPlus AccountKey values. Copy to vendor_map.json and update VENDOR_MAP_FILE in config.local.env.",
   "Valley Motor Group": "VALMOT01",
   "Hunter Valley Toyota": "HVTOY01",
-  "Newcastle Prestige Motors": "NEWPRES1"
-}{
+  "Newcastle Prestige Motors": "NEWPRES1",
   "Tony Leahey Motor Group": "11622",
   "Axprey Pty Ltd": "11622"
 }

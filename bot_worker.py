@@ -2305,9 +2305,49 @@ class CarsPlusDriver:
             ctrl.type_keys("{TAB}")
         self._pause(0.5)
 
-    def _read_control_text(self, parent: Any, control_key: str) -> str:
+    def _read_ole_via_clipboard(self, ctrl: Any) -> str:
+        """Read text from VB6 AfxOleControl42 ActiveX controls whose Win32 GetWindowText() is blank."""
+        try:
+            import win32clipboard  # type: ignore[import-not-found]
+            from pywinauto import keyboard as pwa_keyboard  # type: ignore[import-not-found]
+        except ImportError:
+            return ""
+        try:
+            win32clipboard.OpenClipboard()
+            try:
+                win32clipboard.EmptyClipboard()
+            finally:
+                win32clipboard.CloseClipboard()
+        except Exception:
+            pass
+        try:
+            ctrl.click_input()
+            self._pause(0.2)
+            pwa_keyboard.send_keys("^a^c", pause=0.05)
+            self._pause(0.25)
+            win32clipboard.OpenClipboard()
+            try:
+                if win32clipboard.IsClipboardFormatAvailable(win32clipboard.CF_UNICODETEXT):
+                    data = win32clipboard.GetClipboardData(win32clipboard.CF_UNICODETEXT)
+                    return str(data or "").strip()
+            finally:
+                win32clipboard.CloseClipboard()
+        except Exception:
+            return ""
+        return ""
+
+    def _read_control_text(self, parent: Any, control_key: str, allow_clipboard_fallback: bool = True) -> str:
         ctrl = self._find_control(parent, control_key, timeout=5.0)
-        return self._get_ctrl_text(ctrl)
+        text = self._get_ctrl_text(ctrl)
+        if not text and allow_clipboard_fallback:
+            cls_name = ""
+            try:
+                cls_name = ctrl.class_name() or ""
+            except Exception:
+                pass
+            if cls_name == "AfxOleControl42":
+                text = self._read_ole_via_clipboard(ctrl)
+        return text
 
     def _read_window_all_text(self, win: Any) -> str:
         chunks: List[str] = []
