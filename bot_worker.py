@@ -262,6 +262,11 @@ class WorkerConfig:
             "ArrivalInstructions",
             "UnregisteredCode",
             "VIN",
+            "EngineNo",
+            "Detail",
+            "State",
+            "RegExpiry",
+            "FixedPrice",
         ]
     )
 
@@ -285,10 +290,27 @@ class WorkerConfig:
         alert_raw = get("ALERT_EMAIL_TO", "accounts@valleyauctions.com.au")
         alert_list = [addr.strip() for addr in alert_raw.split(",") if addr.strip()]
 
-        default_grid_cols = "Rego,Year,Make,Model,Style,Colour,Price,TransportCost,ArrivalInstructions,UnregisteredCode,VIN"
+        default_grid_cols = (
+            "Rego,Year,Make,Model,Style,Colour,Price,TransportCost,ArrivalInstructions,"
+            "UnregisteredCode,VIN,EngineNo,Detail,State,RegExpiry,FixedPrice"
+        )
         grid_cols_raw = get("PICKUP_GRID_COLUMNS", default_grid_cols)
         grid_cols = [c.strip() for c in grid_cols_raw.split(",") if c.strip()]
-        if grid_cols == ["Rego", "Year", "Make", "Model", "Style", "Colour", "Price", "VIN"]:
+        legacy_8 = ["Rego", "Year", "Make", "Model", "Style", "Colour", "Price", "VIN"]
+        legacy_11 = [
+            "Rego",
+            "Year",
+            "Make",
+            "Model",
+            "Style",
+            "Colour",
+            "Price",
+            "TransportCost",
+            "ArrivalInstructions",
+            "UnregisteredCode",
+            "VIN",
+        ]
+        if grid_cols in (legacy_8, legacy_11):
             grid_cols = default_grid_cols.split(",")
 
         vendor_map_path = Path(get("VENDOR_MAP_FILE", "")).expanduser() if get("VENDOR_MAP_FILE") else None
@@ -2520,14 +2542,14 @@ class CarsPlusDriver:
         from pywinauto import mouse as pwa_mouse  # type: ignore[import-not-found]
 
         # Focus ApexGrid and click Row 1, Column 1 (Rego):
-        # Row selector is ~40px wide and the 2-line column header ('Unregistered Code') is ~40px tall,
-        # so Row 1 Rego center is at (+72, +52) inside the grid rectangle.
+        # Measured on CarsPlus v3.43.1: 2-line column header is ~29px tall (0..29px),
+        # Row 1 spans ~29..45px (center = +37px), Row 2 spans ~45..60px.
         try:
             g_wrapper.set_focus()
         except Exception:
             pass
         first_cell_x = grect.left + 72
-        first_cell_y = grect.top + 52
+        first_cell_y = grect.top + 37
         LOGGER.info(
             "Focusing Vehicle Details ApexGrid rect=%s -> clicking Row 1 Rego at (%d, %d)",
             grect,
@@ -2576,9 +2598,9 @@ class CarsPlusDriver:
                 focused_cls,
             )
             if focused_cls == "AfxOleControl42":
-                # Focus was still on a header OLE box; click slightly lower into Row 1 and re-focus grid
+                # Focus was still on a header OLE box; double-click Row 1 Rego and re-focus grid
                 g_wrapper.set_focus()
-                pwa_mouse.double_click(button="left", coords=(first_cell_x, grect.top + 55))
+                pwa_mouse.double_click(button="left", coords=(first_cell_x, grect.top + 38))
                 self._pause(0.45)
                 focused_hwnd, focused_cls = _get_remote_focus_class(g_wrapper.handle)
                 if focused_cls == "AfxOleControl42":
@@ -2602,20 +2624,67 @@ class CarsPlusDriver:
             "ArrivalInstructions": "",
             "UnregisteredCode": "",
             "VIN": vehicle.vin,
+            "EngineNo": "",
+            "Detail": "",
+            "State": "",
+            "RegExpiry": "",
+            "FixedPrice": "",
         }
-        LOGGER.info("Populating Vehicle Details grid row 1 across columns: %s", self.config.pickup_grid_columns)
+        LOGGER.info("Populating Vehicle Details grid row 1 across %d columns: %s", len(self.config.pickup_grid_columns), self.config.pickup_grid_columns)
         for idx, col_name in enumerate(self.config.pickup_grid_columns):
             val = field_values.get(col_name, "")
             if val:
                 pwa_keyboard.send_keys(_escape_send_keys(val), with_spaces=True, pause=0.03)
                 self._pause(0.35)
-            if idx < len(self.config.pickup_grid_columns) - 1:
-                pwa_keyboard.send_keys("{TAB}", pause=0.05)
-                self._pause(0.25)
+            # Press TAB after every column — including the final column (FixedPrice) —
+            # so Apex True DBGrid commits Row 1 and updates the bottom Total box.
+            pwa_keyboard.send_keys("{TAB}", pause=0.05)
+            self._pause(0.25)
 
-        # Commit last cell (VIN) before clicking OK
-        pwa_keyboard.send_keys("{TAB}", pause=0.05)
         self._pause(0.5)
+
+        # Verify the bottom 'Total' box updated (row committed) before clicking OK
+        def _read_pickup_total() -> Optional[float]:
+            try:
+                p_wrap = pickups_win.wrapper_object() if hasattr(pickups_win, "wrapper_object") else pickups_win
+                for child in p_wrap.descendants():
+                    try:
+                        crect = child.rectangle()
+                        if crect.top < grect.bottom - 5:
+                            continue
+                        cls_name = child.friendly_class_name() or ""
+                        raw_txt = (child.window_text() or "").strip().replace(",", "").replace("$", "")
+                        if raw_txt and re.fullmatch(r"\d+(?:\.\d{1,2})?", raw_txt):
+                            LOGGER.debug("Pickups bottom Total candidate class=%s text=%r rect=%s", cls_name, raw_txt, crect)
+                            return float(raw_txt)
+                    except Exception:
+                        continue
+            except Exception:
+                pass
+            return None
+
+        expected_price = 0.0
+        try:
+            expected_price = float((vehicle.price or "0").replace(",", "").replace("$", ""))
+        except ValueError:
+            expected_price = 0.0
+
+        total_val = _read_pickup_total()
+        if total_val is not None:
+            LOGGER.info("Pickups Total after tabbing all columns: %.2f", total_val)
+            extra_tabs = 0
+            while expected_price > 0 and total_val == 0.0 and extra_tabs < 3:
+                extra_tabs += 1
+                LOGGER.info("Pickups Total is still 0.00; sending extra {TAB} (%d/3) to commit row...", extra_tabs)
+                pwa_keyboard.send_keys("{TAB}", pause=0.05)
+                self._pause(0.45)
+                total_val = _read_pickup_total()
+                if total_val is not None:
+                    LOGGER.info("Pickups Total after extra {TAB} #%d: %.2f", extra_tabs, total_val)
+            if expected_price > 0 and total_val == 0.0:
+                raise UiAutomationError(
+                    "Vehicle Details row did not commit (Pickups Total remained 0.00 after tabbing all columns); aborting before OK."
+                )
 
         # Capture MTA No if already visible before OK
         pre_ok_mta = ""
