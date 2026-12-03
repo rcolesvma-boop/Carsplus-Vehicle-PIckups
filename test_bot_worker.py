@@ -748,5 +748,17 @@ def test_has_tax_invoice_detection(tmp_path: Path) -> None:
     assert parsed_inv.has_tax_invoice is True
 
 
+def test_parse_mta_from_dialog_text() -> None:
+    real_dialog = (
+        "carsplus(v3.43.1) - MTA Numbers\n"
+        "OK\n"
+        " 281802   EXS29M          2017   TOYOTA   KLUGER   WAGON"
+    )
+    assert bw.CarsPlusDriver._parse_mta_from_dialog_text(real_dialog) == "281802"
+    assert bw.CarsPlusDriver._parse_mta_from_dialog_text("MTA No: 281805 created") == "281805"
+    assert bw.CarsPlusDriver._parse_mta_from_dialog_text("carsplus(v3.43.1) - MTA Numbers") == ""
+
+
+
 
 

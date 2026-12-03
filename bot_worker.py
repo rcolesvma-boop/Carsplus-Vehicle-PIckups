@@ -2965,6 +2965,28 @@ class CarsPlusDriver:
             "FixedPrice": "",
         }
         LOGGER.info("Populating Vehicle Details grid row 1 across %d columns: %s", len(self.config.pickup_grid_columns), self.config.pickup_grid_columns)
+        main_hwnd = int(self._main_win.handle) if self._main_win is not None else 0
+
+        def _ensure_carsplus_foreground() -> None:
+            if not main_hwnd:
+                return
+            try:
+                import ctypes
+
+                user32 = ctypes.windll.user32
+                fg = int(user32.GetForegroundWindow())
+                if fg != main_hwnd:
+                    fg_pid = ctypes.c_ulong(0)
+                    main_pid = ctypes.c_ulong(0)
+                    user32.GetWindowThreadProcessId(fg, ctypes.byref(fg_pid))
+                    user32.GetWindowThreadProcessId(main_hwnd, ctypes.byref(main_pid))
+                    if fg_pid.value != main_pid.value:
+                        LOGGER.warning("CarsPlus lost foreground focus during grid typing; restoring CarsPlus window.")
+                        user32.SetForegroundWindow(main_hwnd)
+                        self._pause(0.25)
+            except Exception:
+                pass
+
         for idx, col_name in enumerate(self.config.pickup_grid_columns):
             val = field_values.get(col_name, "")
             already_advanced = False
@@ -2972,6 +2994,7 @@ class CarsPlusDriver:
                 # Give CarsPlus a moment to load the Make-filtered Model dropdown box
                 self._pause(0.45)
             if val:
+                _ensure_carsplus_foreground()
                 # NOTE: Never send {HOME}/{END} in Apex True DBGrid cell-navigation mode —
                 # {HOME} jumps back to column 1 (Rego) and {END} jumps to the last column!
                 # Single-clicking the cell or tabbing into it selects the whole cell so typing replaces it cleanly.
@@ -2982,6 +3005,7 @@ class CarsPlusDriver:
             # Press TAB after every column — including the final column (FixedPrice) —
             # unless dropdown acceptance ({ENTER}) already moved to the next column.
             if not already_advanced:
+                _ensure_carsplus_foreground()
                 pwa_keyboard.send_keys("{TAB}", pause=0.05)
                 self._pause(0.45 if col_name in ("Rego", "VIN") else 0.28)
             # CarsPlus pops up a '#32770' OK-only prompt (e.g. "This vehicle has been processed
@@ -3290,12 +3314,31 @@ class CarsPlusDriver:
             LOGGER.debug("_dismiss_info_popup_if_present error: %s", exc)
         return None
 
+    @staticmethod
+    def _parse_mta_from_dialog_text(dlg_text: str) -> str:
+        """Extract numeric MTA/Stock number from CarsPlus post-save dialog text.
+
+        Example CarsPlus v3.43.1 dialog:
+            carsplus(v3.43.1) - MTA Numbers
+            OK
+             281802   EXS29M          2017   TOYOTA   KLUGER   WAGON
+        """
+        if not dlg_text:
+            return ""
+        # Strip version header like 'carsplus(v3.43.1)' so version digits never interfere
+        cleaned = re.sub(r"carsplus\s*\([^)]*\)", " ", dlg_text, flags=re.IGNORECASE)
+        for pat in (
+            re.compile(r"(?:MTA|Stock)\s*(?:No|Number|Numbers|#)?\.?\s*[:=\-#]?\s*(\d{4,9})\b", re.IGNORECASE),
+            re.compile(r"(?m)^\s*(\d{5,9})\b"),
+            re.compile(r"\b(\d{5,9})\b"),
+        ):
+            m = pat.search(cleaned)
+            if m:
+                return m.group(1).strip()
+        return ""
+
     def _capture_mta_after_save(self, pre_ok_mta: str, pickups_win: Any) -> Tuple[str, str]:
         _, Desktop = self._import_pywinauto()
-        mta_patterns = [
-            re.compile(r"(?:MTA|Stock)\s*(?:No|Number|#)?\.?\s*[:=\-#]?\s*([A-Z0-9\-]{3,16})", re.IGNORECASE),
-            re.compile(r"\b(\d{5,9})\b"),
-        ]
         main_hwnd = int(self._main_win.handle) if self._main_win is not None else 0
         pickups_hwnd = int(pickups_win.handle) if hasattr(pickups_win, "handle") else 0
         # Check for confirmation dialog popup first
@@ -3319,15 +3362,13 @@ class CarsPlusDriver:
                         self._pause(0.5)
                         continue
                     LOGGER.info("CarsPlus post-save dialog text: %s", dlg_text)
-                    for pat in mta_patterns:
-                        m = pat.search(dlg_text)
-                        if m:
-                            mta = m.group(1).strip()
-                            try:
-                                self._find_control(dlg, "ok_btn", timeout=2.0).click_input()
-                            except Exception:
-                                dlg.type_keys("{ENTER}")
-                            return mta, dlg_text
+                    mta = self._parse_mta_from_dialog_text(dlg_text)
+                    if mta:
+                        try:
+                            self._find_control(dlg, "ok_btn", timeout=2.0).click_input()
+                        except Exception:
+                            dlg.type_keys("{ENTER}")
+                        return mta, dlg_text
             except Exception:
                 pass
             time.sleep(0.4)
