@@ -96,6 +96,60 @@ def test_outlook_com_backend_selection(tmp_path: Path) -> None:
     assert isinstance(worker.alerter, bw.OutlookComAlerter)
 
 
+def test_graph_backend_fetch_finalize_and_alert(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    env_file = tmp_path / "config.env"
+    env_file.write_text(
+        "EMAIL_BACKEND=graph\nGRAPH_CLIENT_ID=00000000-1111-2222-3333-444444444444\n"
+        "IMAP_USER=test@valleyauctions.com.au\nALERT_EMAIL_TO=rcoles@valleyauctions.com.au\nDRY_RUN=false\n",
+        encoding="utf-8",
+    )
+    cfg = bw.WorkerConfig.from_env_file(env_file)
+    cfg.state_db_path = tmp_path / "state.db"
+    assert cfg.email_backend == "graph"
+
+    worker = bw.RpaWorker(cfg)
+    assert isinstance(worker.monitor, bw.GraphEmailMonitor)
+    assert isinstance(worker.alerter, bw.GraphAlerter)
+
+    fake_auth = MagicMock()
+    fake_auth.get_access_token.return_value = "fake-token"
+    calls: List[Tuple[str, str, object]] = []
+
+    def fake_graph_req(method: str, url: str, token: str, payload: object = None, extra_headers: object = None, timeout: int = 30) -> dict:
+        calls.append((method, url, payload))
+        if method == "GET" and "/messages?" in url:
+            return {
+                "value": [
+                    {
+                        "id": "AAMk-123",
+                        "internetMessageId": "<graph-001@valleyauctions.com.au>",
+                        "subject": "Vehicle Purchase Intake",
+                        "from": {"emailAddress": {"name": "Hunter Valley Toyota", "address": "sales@hvtoyota.com.au"}},
+                        "receivedDateTime": "2026-12-03T01:00:00Z",
+                        "body": {"contentType": "text", "content": "VIN: MR0HA3CD400123456\nPrice: $45,000"},
+                    }
+                ]
+            }
+        return {}
+
+    monkeypatch.setattr(bw, "_graph_api_request", fake_graph_req)
+
+    monitor = bw.GraphEmailMonitor(cfg, auth=fake_auth)
+    unread = monitor.fetch_unread()
+    assert len(unread) == 1
+    assert unread[0].uid == "AAMk-123"
+    assert unread[0].message_id == "<graph-001@valleyauctions.com.au>"
+    assert "MR0HA3CD400123456" in unread[0].body_text
+    assert "/users/test%40valleyauctions.com.au/mailFolders/Inbox/messages?" in calls[0][1]
+
+    monitor.finalize_message("AAMk-123")
+    assert any(m == "PATCH" and p == {"isRead": True} for m, _u, p in calls)
+
+    alerter = bw.GraphAlerter(cfg, auth=fake_auth)
+    alerter.send_alert("WITHHOLD ALERT", "PPSR failed.")
+    assert any(m == "POST" and "/sendMail" in u for m, u, _p in calls)
+
+
 # ------------------------------------------------------------------------------
 # 2. Email Classification & Field Extraction Tests
 # ------------------------------------------------------------------------------

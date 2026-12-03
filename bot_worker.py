@@ -180,7 +180,7 @@ def _load_env_map(config_path: Path) -> Dict[str, str]:
     # Process environment variables override file values when explicitly set
     for k, v in os.environ.items():
         if k in merged or k.startswith(
-            ("DRY_RUN", "EMAIL_", "IMAP_", "SMTP_", "ALERT_", "LLM_", "CARSPLUS_", "UI_", "PICKUP_", "PPSR_", "PLAYWRIGHT_", "POLL_", "LOG_", "STATE_", "VENDOR_", "ALLOW_")
+            ("DRY_RUN", "EMAIL_", "GRAPH_", "IMAP_", "SMTP_", "ALERT_", "LLM_", "CARSPLUS_", "UI_", "PICKUP_", "PPSR_", "PLAYWRIGHT_", "POLL_", "LOG_", "STATE_", "VENDOR_", "ALLOW_")
         ):
             merged[k] = v
     return merged
@@ -194,8 +194,16 @@ class WorkerConfig:
     log_dir: Path = Path("./logs")
     state_db_path: Path = Path("./data/rpa_state.db")
 
-    # Mail backend: "outlook_com" (Windows Outlook Desktop, no Basic Auth needed) or "imap"
+    # Mail backend: "graph" (Microsoft 365 / New Outlook / Outlook on the Web),
+    # "outlook_com" (Classic Outlook Desktop COM), or "imap"
     email_backend: str = "imap"
+
+    # Microsoft Graph OAuth2 (for New Outlook / Outlook on the Web / M365)
+    graph_tenant_id: str = "organizations"
+    graph_client_id: str = ""
+    graph_client_secret: str = ""
+    graph_token_cache_path: Path = Path("./data/ms_graph_token_cache.json")
+    graph_use_me: bool = False
 
     # IMAP
     imap_host: str = "outlook.office365.com"
@@ -274,6 +282,11 @@ class WorkerConfig:
             log_dir=Path(get("LOG_DIR") or "./logs"),
             state_db_path=Path(get("STATE_DB_PATH") or "./data/rpa_state.db"),
             email_backend=(get("EMAIL_BACKEND") or "imap").strip().lower(),
+            graph_tenant_id=(get("GRAPH_TENANT_ID") or "organizations").strip(),
+            graph_client_id=(get("GRAPH_CLIENT_ID") or "").strip(),
+            graph_client_secret=(get("GRAPH_CLIENT_SECRET") or "").strip(),
+            graph_token_cache_path=Path(get("GRAPH_TOKEN_CACHE_PATH") or "./data/ms_graph_token_cache.json"),
+            graph_use_me=_parse_bool(get("GRAPH_USE_ME"), False),
             imap_host=get("IMAP_HOST") or "outlook.office365.com",
             imap_port=int(get("IMAP_PORT") or 993),
             imap_use_ssl=_parse_bool(get("IMAP_USE_SSL"), True),
@@ -357,6 +370,8 @@ class WorkerConfig:
             not self.imap_password or self.imap_password in {"CHANGE_ME_APP_PASSWORD", "YOUR_MAILBOX_OR_APP_PASSWORD"}
         ):
             warnings.append("IMAP_PASSWORD is blank or still set to a placeholder.")
+        if self.email_backend == "graph" and not self.graph_client_id:
+            warnings.append("EMAIL_BACKEND=graph requires GRAPH_CLIENT_ID (Entra App Registration Application ID).")
         if self.llm_enabled and not self.llm_api_key:
             warnings.append("LLM_ENABLED=true but LLM_API_KEY is empty; falling back to regex parser.")
         if not self.dry_run and sys.platform != "win32":
@@ -1039,6 +1054,272 @@ class OutlookComAlerter:
 
         mail.Send()
         LOGGER.info("Sent Outlook alert email '%s' to %s", full_subject, ", ".join(self.config.alert_email_to))
+
+
+class GraphAuthManager:
+    """Acquires and caches Microsoft Graph OAuth2 access tokens via MSAL."""
+
+    DELEGATED_SCOPES = ["Mail.ReadWrite", "Mail.Send"]
+    SHARED_SCOPES = ["Mail.ReadWrite", "Mail.Send", "Mail.ReadWrite.Shared", "Mail.Send.Shared"]
+
+    def __init__(self, config: WorkerConfig) -> None:
+        self.config = config
+
+    def _import_msal(self) -> Any:
+        try:
+            import msal  # type: ignore[import-not-found]
+        except ImportError as exc:
+            raise RpaError("msal is not installed. Run: pip install -r requirements.txt") from exc
+        return msal
+
+    def _load_cache(self, msal: Any) -> Any:
+        cache = msal.SerializableTokenCache()
+        path = self.config.graph_token_cache_path
+        if path.exists():
+            try:
+                cache.deserialize(path.read_text(encoding="utf-8"))
+            except Exception as exc:
+                LOGGER.warning("Could not read MSAL token cache %s: %s", path, exc)
+        return cache
+
+    def _save_cache(self, cache: Any) -> None:
+        if getattr(cache, "has_state_changed", False):
+            path = self.config.graph_token_cache_path
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(cache.serialize(), encoding="utf-8")
+
+    def get_access_token(self, allow_interactive: bool = True) -> str:
+        if not self.config.graph_client_id:
+            raise RpaError(
+                "EMAIL_BACKEND=graph requires GRAPH_CLIENT_ID in config.local.env "
+                "(Application/Client ID from Microsoft Entra ID App Registration)."
+            )
+
+        msal = self._import_msal()
+        authority = f"https://login.microsoftonline.com/{self.config.graph_tenant_id or 'organizations'}"
+
+        # Mode 1: Unattended App-Only (Client Credentials) when GRAPH_CLIENT_SECRET is provided
+        if self.config.graph_client_secret:
+            app = msal.ConfidentialClientApplication(
+                client_id=self.config.graph_client_id,
+                client_credential=self.config.graph_client_secret,
+                authority=authority,
+            )
+            result = app.acquire_token_for_client(scopes=["https://graph.microsoft.com/.default"])
+            if "access_token" not in result:
+                raise RpaError(
+                    f"Microsoft Graph client-credentials auth failed: "
+                    f"{result.get('error_description') or result.get('error')}"
+                )
+            return str(result["access_token"])
+
+        # Mode 2: Delegated OAuth2 (browser sign-in once, then silent refresh forever)
+        cache = self._load_cache(msal)
+        scopes = self.DELEGATED_SCOPES if self.config.graph_use_me else self.SHARED_SCOPES
+        app = msal.PublicClientApplication(
+            client_id=self.config.graph_client_id,
+            authority=authority,
+            token_cache=cache,
+        )
+
+        accounts = app.get_accounts()
+        if accounts:
+            result = app.acquire_token_silent(scopes=scopes, account=accounts[0])
+            if result and "access_token" in result:
+                self._save_cache(cache)
+                return str(result["access_token"])
+
+        if not allow_interactive:
+            raise RpaError(
+                "No cached Microsoft Graph token found. Run once interactively: "
+                "python bot_worker.py --config config.local.env --graph-login"
+            )
+
+        # Try interactive browser login first; fallback to device-code flow
+        result = None
+        try:
+            LOGGER.info("Opening browser for one-time Microsoft 365 sign-in...")
+            result = app.acquire_token_interactive(scopes=scopes, prompt="select_account")
+        except Exception as interactive_exc:
+            LOGGER.warning("Interactive browser login unavailable (%s); falling back to device code flow.", interactive_exc)
+            flow = app.initiate_device_flow(scopes=scopes)
+            if "user_code" not in flow:
+                raise RpaError(f"Failed to initiate Microsoft device code flow: {flow}") from interactive_exc
+            print("\n" + flow["message"] + "\n", flush=True)
+            result = app.acquire_token_by_device_flow(flow)
+
+        if not result or "access_token" not in result:
+            raise RpaError(
+                f"Microsoft Graph login failed: {(result or {}).get('error_description') or (result or {}).get('error')}"
+            )
+        self._save_cache(cache)
+        return str(result["access_token"])
+
+
+def _graph_api_request(
+    method: str,
+    url: str,
+    token: str,
+    payload: Optional[Dict[str, Any]] = None,
+    extra_headers: Optional[Dict[str, str]] = None,
+    timeout: int = 30,
+) -> Dict[str, Any]:
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/json",
+    }
+    if extra_headers:
+        headers.update(extra_headers)
+    data_bytes = None
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+        data_bytes = json.dumps(payload).encode("utf-8")
+
+    req = urllib.request.Request(url, data=data_bytes, headers=headers, method=method.upper())
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace").strip()
+            return json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace")
+        raise RpaError(f"Microsoft Graph HTTP {exc.code} on {method} {url}: {err_body}") from exc
+
+
+class GraphEmailMonitor:
+    """Polls unread emails via Microsoft Graph API (works with New Outlook & Outlook on the Web)."""
+
+    GRAPH_ROOT = "https://graph.microsoft.com/v1.0"
+
+    def __init__(self, config: WorkerConfig, auth: Optional[GraphAuthManager] = None) -> None:
+        self.config = config
+        self.auth = auth or GraphAuthManager(config)
+
+    def _mailbox_prefix(self) -> str:
+        if self.config.graph_use_me and not self.config.graph_client_secret:
+            return f"{self.GRAPH_ROOT}/me"
+        user = urllib.parse.quote(self.config.imap_user.strip())
+        return f"{self.GRAPH_ROOT}/users/{user}"
+
+    def _folder_path(self) -> str:
+        folder = (self.config.imap_mailbox or "INBOX").strip()
+        if folder.upper() == "INBOX":
+            return "Inbox"
+        return urllib.parse.quote(folder)
+
+    def fetch_unread(self) -> List[RawEmail]:
+        token = self.auth.get_access_token(allow_interactive=True)
+        params = urllib.parse.urlencode(
+            {
+                "$filter": "isRead eq false",
+                "$orderby": "receivedDateTime asc",
+                "$top": "25",
+                "$select": "id,internetMessageId,subject,from,receivedDateTime,body,bodyPreview",
+            }
+        )
+        url = f"{self._mailbox_prefix()}/mailFolders/{self._folder_path()}/messages?{params}"
+        data = _graph_api_request(
+            "GET",
+            url,
+            token=token,
+            extra_headers={"Prefer": 'outlook.body-content-type="text"'},
+        )
+
+        results: List[RawEmail] = []
+        for item in data.get("value", []):
+            msg_id = str(item.get("id") or "")
+            inet_id = str(item.get("internetMessageId") or f"<graph-{msg_id[:48]}@local>").strip()
+            subject = str(item.get("subject") or "").strip()
+            received = str(item.get("receivedDateTime") or "")
+
+            from_obj = (item.get("from") or {}).get("emailAddress") or {}
+            from_name = str(from_obj.get("name") or "").strip()
+            from_addr = str(from_obj.get("address") or "").strip()
+            sender = f"{from_name} <{from_addr}>" if (from_name and from_addr and from_name.lower() != from_addr.lower()) else (from_addr or from_name)
+
+            body_obj = item.get("body") or {}
+            body_content = str(body_obj.get("content") or "").strip()
+            body_type = str(body_obj.get("contentType") or "text").lower()
+            if body_type == "html" and body_content:
+                body_text = _strip_html(body_content)
+            else:
+                body_text = body_content or str(item.get("bodyPreview") or "").strip()
+
+            results.append(
+                RawEmail(
+                    uid=msg_id,
+                    message_id=inet_id,
+                    sender=sender,
+                    subject=subject,
+                    date=received,
+                    body_text=body_text,
+                )
+            )
+        return results
+
+    def finalize_message(self, uid: str, target_folder: str = "") -> None:
+        if self.config.dry_run:
+            LOGGER.info("[DRY-RUN] Leaving Graph message %s UNREAD (target_folder=%s)", uid[:24], target_folder or "none")
+            return
+        if not self.config.imap_mark_seen_on_process and not target_folder:
+            return
+        token = self.auth.get_access_token(allow_interactive=False)
+        msg_url = f"{self._mailbox_prefix()}/messages/{urllib.parse.quote(uid)}"
+        if self.config.imap_mark_seen_on_process:
+            _graph_api_request("PATCH", msg_url, token=token, payload={"isRead": True})
+        if target_folder:
+            folders_url = f"{self._mailbox_prefix()}/mailFolders?$top=50"
+            folders = _graph_api_request("GET", folders_url, token=token).get("value", [])
+            dest = next(
+                (f for f in folders if str(f.get("displayName") or "").strip().lower() == target_folder.strip().lower()),
+                None,
+            )
+            if dest and dest.get("id"):
+                _graph_api_request("POST", f"{msg_url}/move", token=token, payload={"destinationId": dest["id"]})
+            else:
+                LOGGER.warning("Graph mail folder '%s' not found; message left in place.", target_folder)
+
+
+class GraphAlerter:
+    """Sends manual-review and PPSR WITHHOLD alert emails via Microsoft Graph API."""
+
+    GRAPH_ROOT = "https://graph.microsoft.com/v1.0"
+
+    def __init__(self, config: WorkerConfig, auth: Optional[GraphAuthManager] = None) -> None:
+        self.config = config
+        self.auth = auth or GraphAuthManager(config)
+
+    def send_alert(self, subject: str, body: str) -> None:
+        full_subject = f"{ALERT_SUBJECT_PREFIX} {subject}"
+        if self.config.dry_run or not self.config.smtp_enabled:
+            LOGGER.warning(
+                "[DRY-RUN/ALERT-DISABLED] Graph alert NOT sent.\n  To: %s\n  Subject: %s\n  Body:\n%s",
+                ", ".join(self.config.alert_email_to),
+                full_subject,
+                body,
+            )
+            return
+
+        if not self.config.alert_email_to:
+            LOGGER.warning("No ALERT_EMAIL_TO configured; skipping Graph alert '%s'", full_subject)
+            return
+
+        token = self.auth.get_access_token(allow_interactive=False)
+        if self.config.graph_use_me and not self.config.graph_client_secret:
+            url = f"{self.GRAPH_ROOT}/me/sendMail"
+        else:
+            sender = urllib.parse.quote((self.config.smtp_from or self.config.imap_user).strip())
+            url = f"{self.GRAPH_ROOT}/users/{sender}/sendMail"
+
+        payload = {
+            "message": {
+                "subject": full_subject,
+                "body": {"contentType": "Text", "content": body},
+                "toRecipients": [{"emailAddress": {"address": addr}} for addr in self.config.alert_email_to],
+            },
+            "saveToSentItems": True,
+        }
+        _graph_api_request("POST", url, token=token, payload=payload)
+        LOGGER.info("Sent Graph alert email '%s' to %s", full_subject, ", ".join(self.config.alert_email_to))
 
 
 # ------------------------------------------------------------------------------
@@ -2510,12 +2791,16 @@ class RpaWorker:
         self.store = store or StateStore(config.state_db_path)
         if monitor is not None:
             self.monitor = monitor
+        elif config.email_backend == "graph":
+            self.monitor = GraphEmailMonitor(config)
         elif config.email_backend == "outlook_com":
             self.monitor = OutlookComEmailMonitor(config)
         else:
             self.monitor = ImapEmailMonitor(config)
         if alerter is not None:
             self.alerter = alerter
+        elif config.email_backend == "graph":
+            self.alerter = GraphAlerter(config)
         elif config.email_backend == "outlook_com":
             self.alerter = OutlookComAlerter(config)
         else:
@@ -2757,6 +3042,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Windows only: connect to CarsPlus and dump Win32 control identifiers to ./logs/ui_inspect.txt.",
     )
+    parser.add_argument(
+        "--graph-login",
+        action="store_true",
+        help="Sign in once to Microsoft 365 (Graph OAuth2), cache the refresh token, and verify unread inbox access.",
+    )
     return parser
 
 
@@ -2778,6 +3068,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         out_path = config.log_dir / f"ui_inspect_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt"
         driver.inspect_ui(out_path)
         LOGGER.info("Wrote CarsPlus Win32 control inspection dump to %s", out_path)
+        return 0
+
+    if args.graph_login:
+        config.email_backend = "graph"
+        monitor = GraphEmailMonitor(config)
+        unread = monitor.fetch_unread()
+        LOGGER.info(
+            "Microsoft Graph login succeeded for %s! Found %d unread email(s). Token cached at %s",
+            config.imap_user,
+            len(unread),
+            config.graph_token_cache_path,
+        )
         return 0
 
     worker = RpaWorker(config)

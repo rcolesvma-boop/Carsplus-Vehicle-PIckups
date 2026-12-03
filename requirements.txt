@@ -1,6 +1,7 @@
 # Core configuration & automation
 python-dotenv>=1.0.1
 playwright>=1.48.0
+msal>=1.31.0
 
 # Windows Desktop RPA (CarsPlus v3.43.1 Win32 backend)
 pywinauto>=0.6.8; sys_platform == "win32"
