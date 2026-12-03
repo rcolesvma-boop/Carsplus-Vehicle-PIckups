@@ -197,6 +197,8 @@ class WorkerConfig:
     # Mail backend: "graph" (Microsoft 365 / New Outlook / Outlook on the Web),
     # "outlook_com" (Classic Outlook Desktop COM), or "imap"
     email_backend: str = "imap"
+    # Optional: only process emails addressed (To/Cc) to this address (e.g. test@valleyauctions.com.au)
+    email_filter_to: str = ""
 
     # Microsoft Graph OAuth2 (for New Outlook / Outlook on the Web / M365)
     graph_tenant_id: str = "organizations"
@@ -282,6 +284,7 @@ class WorkerConfig:
             log_dir=Path(get("LOG_DIR") or "./logs"),
             state_db_path=Path(get("STATE_DB_PATH") or "./data/rpa_state.db"),
             email_backend=(get("EMAIL_BACKEND") or "imap").strip().lower(),
+            email_filter_to=(get("EMAIL_FILTER_TO") or "").strip().lower(),
             graph_tenant_id=(get("GRAPH_TENANT_ID") or "organizations").strip(),
             graph_client_id=(get("GRAPH_CLIENT_ID") or "").strip(),
             graph_client_secret=(get("GRAPH_CLIENT_SECRET") or "").strip(),
@@ -1200,23 +1203,37 @@ class GraphEmailMonitor:
         user = urllib.parse.quote(self.config.imap_user.strip())
         return f"{self.GRAPH_ROOT}/users/{user}"
 
-    def _folder_path(self) -> str:
+    def _resolve_folder_id(self, token: str) -> str:
         folder = (self.config.imap_mailbox or "INBOX").strip()
-        if folder.upper() == "INBOX":
+        if not folder or folder.upper() == "INBOX":
             return "Inbox"
+        # Look up custom folder display name under top-level folders, then Inbox childFolders
+        wanted = folder.lower()
+        for list_url in (
+            f"{self._mailbox_prefix()}/mailFolders?$top=100",
+            f"{self._mailbox_prefix()}/mailFolders/Inbox/childFolders?$top=100",
+        ):
+            try:
+                folders = _graph_api_request("GET", list_url, token=token).get("value", [])
+                for f in folders:
+                    if str(f.get("displayName") or "").strip().lower() == wanted and f.get("id"):
+                        return urllib.parse.quote(str(f["id"]))
+            except Exception as exc:
+                LOGGER.debug("Graph folder lookup failed on %s: %s", list_url, exc)
         return urllib.parse.quote(folder)
 
     def fetch_unread(self) -> List[RawEmail]:
         token = self.auth.get_access_token(allow_interactive=True)
+        folder_id = self._resolve_folder_id(token)
         params = urllib.parse.urlencode(
             {
                 "$filter": "isRead eq false",
                 "$orderby": "receivedDateTime asc",
                 "$top": "25",
-                "$select": "id,internetMessageId,subject,from,receivedDateTime,body,bodyPreview",
+                "$select": "id,internetMessageId,subject,from,toRecipients,ccRecipients,receivedDateTime,body,bodyPreview",
             }
         )
-        url = f"{self._mailbox_prefix()}/mailFolders/{self._folder_path()}/messages?{params}"
+        url = f"{self._mailbox_prefix()}/mailFolders/{folder_id}/messages?{params}"
         data = _graph_api_request(
             "GET",
             url,
@@ -1224,8 +1241,18 @@ class GraphEmailMonitor:
             extra_headers={"Prefer": 'outlook.body-content-type="text"'},
         )
 
+        filter_to = (self.config.email_filter_to or "").strip().lower()
         results: List[RawEmail] = []
         for item in data.get("value", []):
+            if filter_to:
+                recipients = (item.get("toRecipients") or []) + (item.get("ccRecipients") or [])
+                addrs = {
+                    str((r.get("emailAddress") or {}).get("address") or "").strip().lower()
+                    for r in recipients
+                }
+                if filter_to not in addrs:
+                    continue
+
             msg_id = str(item.get("id") or "")
             inet_id = str(item.get("internetMessageId") or f"<graph-{msg_id[:48]}@local>").strip()
             subject = str(item.get("subject") or "").strip()
