@@ -73,7 +73,8 @@ DEFAULT_UI_SELECTORS: Dict[str, Dict[str, Any]] = {
     "search_window": {"title_re": r".*Search.*"},
     "ppsr_create_batch_window": {"title_re": r".*Vehicle\s*-\s*PPSR\s*-\s*Create\s*Batch.*", "class_name": "ThunderRT6FormDC"},
     "ppsr_reply_window": {"title_re": r".*(?:Process\s*REVS\s*Reply|PPSR\s*-\s*Batch\s*Details|View\s*PPSR\s*Batch).*"},
-    "alter_payment_search_window": {"title_re": r".*Alter\s*Payment\s*Status(?!.*Change).*"},
+    "alter_payment_any_window": {"title_re": r".*Alter\s*Payment\s*Status.*", "class_name": "ThunderRT6FormDC"},
+    "alter_payment_search_window": {"title_re": r".*Alter\s*Payment\s*Status\s*-\s*Select.*", "class_name": "ThunderRT6FormDC"},
     "alter_payment_change_window": {"title_re": r".*Alter\s*Payment\s*Status\s*-\s*Change.*", "class_name": "ThunderRT6FormDC"},
     "controls": {
         # Step 1: Pickups (exact VB6 ThunderRT6FormDC coordinates & IDs from CarsPlus v3.43.1)
@@ -3634,12 +3635,15 @@ class CarsPlusDriver:
                 batch_no,
             )
 
-        # Close PPSR - Batch Details cleanly so Alter Payment Status opens unobscured
-        try:
-            self._find_control(reply_win, "cancel_btn", timeout=3.0).click_input()
-            self._pause(0.5)
-        except Exception:
-            pass
+        # Close PPSR - Batch Details cleanly (1st Cancel may clear the form, 2nd closes it)
+        for _ in range(2):
+            try:
+                if not reply_win.exists(timeout=0.6):
+                    break
+                self._find_control(reply_win, "cancel_btn", timeout=2.0).click_input()
+                self._pause(0.5)
+            except Exception:
+                break
 
         LOGGER.info("Synced PPSR/REVS reply back to CarsPlus for BatchNo=%s (VIN=%s)", batch_no, vehicle.vin)
         return True
@@ -3652,7 +3656,7 @@ class CarsPlusDriver:
         """Read Payment Status (WITHHOLD / OK TO PAY / PAID) from bottom-left of Alter Payment Status - Change."""
         known_statuses = ("OK TO PAY", "WITHHOLD", "PAID")
 
-        # 1) Direct scan of controls in the bottom-left 'Payment Status' band (rel_y ~ 290..355, rel_x ~ 100..380)
+        # 1) Direct scan of controls in the bottom-left 'Payment Status' band (rel_y ~ 285..360, rel_x ~ 90..390)
         try:
             w_wrap = change_win.wrapper_object() if hasattr(change_win, "wrapper_object") else change_win
             wrect = w_wrap.rectangle()
@@ -3703,7 +3707,7 @@ class CarsPlusDriver:
         if self.config.dry_run:
             LOGGER.info(
                 "[DRY-RUN][Step 3] Daily Jobs > Payments > Alter Payment Status: "
-                "Search MTA=%s (fallback Rego=%s) -> set Tax Invoice=%s, Stat Dec=YES, Dispute=NO -> "
+                "ESC to clear -> enter MTA=%s (fallback Rego=%s) + TAB -> set Tax Invoice=%s, Stat Dec=YES, Dispute=NO -> "
                 "verify PPSR=CLEARED -> click Update -> confirm WITHHOLD -> OK TO PAY -> click OK",
                 mta_no,
                 vehicle.rego,
@@ -3720,40 +3724,65 @@ class CarsPlusDriver:
         if not mta_no and not vehicle.rego:
             raise UiAutomationError("Neither MTA Number nor Registration Number is available to open Alter Payment Status.")
 
+        from pywinauto import keyboard as pwa_keyboard  # type: ignore[import-not-found]
+
         self.connect()
         self._retry("open_alter_payment", lambda: self._menu_or_hotkey("Daily Jobs->Payments->Alter Payment Status"))
 
-        # CarsPlus v3.43.1 opens 'Alter Payment Status - Change' directly (with MTA No & Rego inputs at y=57),
-        # or may show a search modal first depending on state. Handle both cleanly.
-        change_win = None
+        # CarsPlus opens 'Alter Payment Status - Change' auto-populated with a previous vehicle
+        # (or 'Alter Payment Status - Select' with MTA Number = 0).
+        pay_win = self._wait_window("alter_payment_any_window")
+        p_wrap = pay_win.wrapper_object() if hasattr(pay_win, "wrapper_object") else pay_win
         try:
-            change_win = self._wait_window("alter_payment_change_window", timeout=4.0)
-        except UiAutomationError:
-            search_win = self._wait_window("alter_payment_search_window")
-            if mta_no:
-                self._set_edit(search_win, "payment_mta_search", mta_no, press_tab=False, press_enter=True)
-            else:
-                self._set_edit(search_win, "payment_rego_search", vehicle.rego, press_tab=False, press_enter=True)
-            try:
-                self._find_control(search_win, "ok_btn", timeout=2.5).click_input()
-            except Exception:
-                pass
-            self._pause(1.5)
-            change_win = self._wait_window("alter_payment_change_window")
-
-        # If Alter Payment Status - Change opened directly without our vehicle loaded, enter MTA/Rego + TAB
-        current_mta = ""
-        try:
-            current_mta = self._read_control_text(change_win, "payment_mta_search").strip()
+            p_wrap.set_focus()
         except Exception:
             pass
-        if not current_mta or current_mta == "0" or (mta_no and current_mta != mta_no):
-            if mta_no:
-                self._set_edit(change_win, "payment_mta_search", mta_no, press_tab=True, press_enter=False)
-            else:
-                self._set_edit(change_win, "payment_rego_search", vehicle.rego, press_tab=True, press_enter=False)
+        self._pause(0.4)
+
+        win_title = (p_wrap.window_text() or "").strip()
+        LOGGER.info("Opened CarsPlus payment window: %r (target MTA=%s, Rego=%s)", win_title, mta_no, vehicle.rego)
+
+        # Always press ESC when a previous vehicle auto-populated ('Alter Payment Status - Change')
+        # so the form clears to 'Alter Payment Status - Select' (MTA Number = 0) ready for input.
+        if "SELECT" not in win_title.upper():
+            LOGGER.info("Pressing {ESC} on %r to clear auto-populated vehicle into Select mode...", win_title)
+            pwa_keyboard.send_keys("{ESC}", pause=0.05)
+            self._pause(0.7)
+            win_title = (p_wrap.window_text() or "").strip()
+            LOGGER.info("Window title after {ESC}: %r", win_title)
+
+        # Clear '0' in MTA Number (or Rego fallback), type our exact MTA number, and press TAB to load
+        target_key = "payment_mta_search" if mta_no else "payment_rego_search"
+        target_val = str(mta_no).strip() if mta_no else vehicle.rego.strip().upper()
+        search_ctrl = self._find_control(pay_win, target_key)
+        LOGGER.info("Entering %s=%r on %r and pressing {TAB} to load vehicle...", target_key, target_val, win_title)
+        search_ctrl.click_input()
+        self._pause(0.3)
+        pwa_keyboard.send_keys("^a{BACKSPACE}{HOME}+{END}{BACKSPACE}", pause=0.03)
+        self._pause(0.15)
+        pwa_keyboard.send_keys(_escape_send_keys(target_val), pause=0.05)
+        self._pause(0.25)
+        pwa_keyboard.send_keys("{TAB}", pause=0.05)
+        self._pause(1.8)
+        self._dismiss_info_popup_if_present("alter_payment_load")
+
+        # Verify the window transitioned from 'Alter Payment Status - Select' to 'Alter Payment Status - Change'
+        win_title = (p_wrap.window_text() or "").strip()
+        if "CHANGE" not in win_title.upper():
+            LOGGER.info("Window title still %r after {TAB}; sending {ENTER} to trigger lookup...", win_title)
+            pwa_keyboard.send_keys("{ENTER}", pause=0.05)
             self._pause(1.8)
-            self._dismiss_info_popup_if_present("alter_payment_load")
+            self._dismiss_info_popup_if_present("alter_payment_load_enter")
+            win_title = (p_wrap.window_text() or "").strip()
+
+        if "CHANGE" not in win_title.upper():
+            raise UiAutomationError(
+                f"Entered {target_key}={target_val!r} on Alter Payment Status, "
+                f"but window remained {win_title!r} instead of 'Alter Payment Status - Change'."
+            )
+
+        change_win = pay_win
+        LOGGER.info("Loaded vehicle into %r (MTA=%s).", win_title, mta_no)
 
         # Set the Update status dropdowns per Valley Motor Auctions rules:
         #   - Tax Invoice \ Statutory Documents Received: YES if vehicle details came from an invoice, NO if email body only
@@ -3766,9 +3795,22 @@ class CarsPlusDriver:
             desired_tax_invoice,
             vehicle.has_tax_invoice,
         )
-        self._set_combo(change_win, "tax_invoice_status", desired_tax_invoice)
-        self._set_combo(change_win, "stat_dec_status", "YES")
-        self._set_combo(change_win, "dispute_status", "NO")
+        for combo_key, desired_val in (
+            ("tax_invoice_status", desired_tax_invoice),
+            ("stat_dec_status", "YES"),
+            ("dispute_status", "NO"),
+        ):
+            self._set_combo(change_win, combo_key, desired_val)
+            # Verify combo took the value; if VB6 combo ignored select(), click + type first letter + TAB
+            actual = self._read_control_text(change_win, combo_key).strip().upper()
+            if actual != desired_val:
+                LOGGER.info("Combo %s read back %r (expected %r); applying keyboard fallback...", combo_key, actual, desired_val)
+                cb = self._find_control(change_win, combo_key)
+                cb.click_input()
+                self._pause(0.2)
+                pwa_keyboard.send_keys(desired_val[0] + "{TAB}", pause=0.05)
+                self._pause(0.3)
+
         self._pause(0.4)
 
         status = PaymentCheckStatus(
