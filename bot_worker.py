@@ -2068,6 +2068,145 @@ def _escape_send_keys(text: str) -> str:
     return "".join(specials.get(ch, ch) for ch in text)
 
 
+_MULTIWORD_MODELS = (
+    "LAND CRUISER",
+    "LANDCRUISER",
+    "SANTA FE",
+    "GRAND CHEROKEE",
+    "GRAND VITARA",
+    "RANGE ROVER",
+    "DISCOVERY SPORT",
+    "MODEL 3",
+    "MODEL Y",
+    "MODEL S",
+    "MODEL X",
+    "3 SERIES",
+    "5 SERIES",
+    "X TRAIL",
+    "BT 50",
+    "D MAX",
+    "MU X",
+    "CR V",
+    "HR V",
+    "CX 3",
+    "CX 5",
+    "CX 8",
+    "CX 9",
+    "CX 30",
+    "CX 60",
+    "RAV 4",
+)
+
+_MODEL_TRIM_TOKENS = {
+    "GXL",
+    "GX",
+    "GLX",
+    "GL",
+    "GLS",
+    "GLX-R",
+    "GLX+",
+    "SR",
+    "SR5",
+    "XLT",
+    "XLS",
+    "XL",
+    "LS",
+    "LS-U",
+    "LS-M",
+    "LS-T",
+    "LT",
+    "LTZ",
+    "ST",
+    "ST-L",
+    "ST-X",
+    "STL",
+    "TI",
+    "TI-L",
+    "SX",
+    "SL",
+    "SLI",
+    "ASPIRE",
+    "ASCENT",
+    "SAHARA",
+    "KAKADU",
+    "GRANDE",
+    "WILDTRAK",
+    "RAPTOR",
+    "EXCEED",
+    "TOURING",
+    "LIMITED",
+    "PLATINUM",
+    "BASE",
+    "ACTIVE",
+    "ELITE",
+    "HIGHLANDER",
+    "EVOLVE",
+    "MAXX",
+    "AKARI",
+    "GT",
+    "GT-LINE",
+    "RS",
+    "SS",
+    "SV6",
+    "CALAIS",
+    "BERLINA",
+    "OMEGA",
+    "WORKMATE",
+    "RUGGED",
+    "ROGUE",
+    "CRUISER",
+    "EDGE",
+    "ATMOS",
+    "COMMUTER",
+    "TRADIE",
+    "SPORT",
+    "HYBRID",
+    "AWD",
+    "4WD",
+    "2WD",
+    "4X4",
+    "4X2",
+    "AUTO",
+    "MANUAL",
+    "TURBO",
+    "DIESEL",
+    "PRO-4X",
+    "N-LINE",
+    "TREND",
+    "TITANIUM",
+    "AMBIENTE",
+}
+
+
+def _split_model_for_carsplus(model: str) -> Tuple[str, str]:
+    """Split a full model string like 'Kluger GXL' into CarsPlus (base_model, detail).
+
+    CarsPlus Vehicle Details has separate Model (dropdown-validated base model like 'KLUGER')
+    and Detail (badge/trim like 'GXL') columns.
+    """
+    cleaned = re.sub(r"\s+", " ", (model or "").strip()).upper()
+    if not cleaned:
+        return "", ""
+
+    # Preserve known multi-word base models first
+    for mw in _MULTIWORD_MODELS:
+        if cleaned == mw:
+            return mw, ""
+        if cleaned.startswith(mw + " "):
+            return mw, cleaned[len(mw) :].strip()
+
+    tokens = cleaned.split(" ")
+    if len(tokens) == 1:
+        return tokens[0], ""
+
+    # Find first trim/badge token (after token 0 so base model is never empty)
+    for idx in range(1, len(tokens)):
+        if tokens[idx] in _MODEL_TRIM_TOKENS:
+            return " ".join(tokens[:idx]), " ".join(tokens[idx:])
+
+    return cleaned, ""
+
+
 class CarsPlusDriver:
     """Automates CarsPlus v3.43.1 desktop UI using pywinauto (backend='win32')."""
 
@@ -2543,24 +2682,25 @@ class CarsPlusDriver:
 
         # Focus ApexGrid and click Row 1, Column 1 (Rego):
         # Measured on CarsPlus v3.43.1 (including 3D bevel + 2-line column header):
-        #   - Header spans ~0..37px (clicking +37 hits header!)
+        #   - Header spans ~0..37px
         #   - Row 1 spans ~37..50px (dead center = +44px)
-        #   - Row 2 spans ~50..66px (clicking +52 hits Row 2!)
-        # Horizontally: row selector is ~39px, Rego column spans ~39..98px (center = +68px).
+        #   - Row 2 spans ~50..66px
+        # Horizontally: row selector is ~39px, Rego column spans ~39..98px.
+        # Click ONCE near the LEFT edge (+45) instead of clicking twice at +68, because
+        # CarsPlus's Rego cell is fixed-width space-padded and a second click to the right
+        # places the caret 6 spaces in (truncating 'EXS29M' to '      EX').
         try:
             g_wrapper.set_focus()
         except Exception:
             pass
-        first_cell_x = grect.left + 68
+        first_cell_x = grect.left + 45
         first_cell_y = grect.top + 44
         LOGGER.info(
-            "Focusing Vehicle Details ApexGrid rect=%s -> clicking Row 1 Rego at (%d, %d)",
+            "Focusing Vehicle Details ApexGrid rect=%s -> clicking Row 1 Rego left edge at (%d, %d)",
             grect,
             first_cell_x,
             first_cell_y,
         )
-        pwa_mouse.click(button="left", coords=(first_cell_x, first_cell_y))
-        self._pause(0.35)
         pwa_mouse.click(button="left", coords=(first_cell_x, first_cell_y))
         self._pause(0.45)
 
@@ -2601,9 +2741,9 @@ class CarsPlusDriver:
                 focused_cls,
             )
             if focused_cls == "AfxOleControl42":
-                # Focus was still on a header OLE box; double-click Row 1 Rego and re-focus grid
+                # Focus was still on a header OLE box; click Row 1 Rego left edge and re-focus grid
                 g_wrapper.set_focus()
-                pwa_mouse.double_click(button="left", coords=(first_cell_x, grect.top + 44))
+                pwa_mouse.click(button="left", coords=(first_cell_x, first_cell_y))
                 self._pause(0.45)
                 focused_hwnd, focused_cls = _get_remote_focus_class(g_wrapper.handle)
                 if focused_cls == "AfxOleControl42":
@@ -2615,20 +2755,179 @@ class CarsPlusDriver:
         except Exception:
             pass
 
+        def _find_visible_dropdown_popups() -> List[Tuple[int, str, Tuple[int, int, int, int]]]:
+            """Find any visible popup/dropdown window owned by CarsPlus (e.g. ListBox, ComboLBox, TDBDropDown)."""
+            import ctypes
+            from ctypes import wintypes
+
+            user32 = ctypes.windll.user32
+            target_pid = wintypes.DWORD(0)
+            user32.GetWindowThreadProcessId(g_wrapper.handle, ctypes.byref(target_pid))
+            main_hwnd = int(self._main_win.handle) if self._main_win is not None else 0
+            pickups_hwnd = int(pickups_win.handle) if hasattr(pickups_win, "handle") else 0
+            grid_hwnd = int(g_wrapper.handle)
+            found: List[Tuple[int, str, Tuple[int, int, int, int]]] = []
+            seen: set[int] = set()
+
+            def _record(hwnd: int) -> None:
+                if not hwnd or hwnd in seen or hwnd in (main_hwnd, pickups_hwnd, grid_hwnd):
+                    return
+                if not user32.IsWindowVisible(hwnd):
+                    return
+                buf = ctypes.create_unicode_buffer(256)
+                user32.GetClassNameW(hwnd, buf, 256)
+                cls = buf.value
+                rc = wintypes.RECT()
+                if not user32.GetWindowRect(hwnd, ctypes.byref(rc)):
+                    return
+                w = rc.right - rc.left
+                h = rc.bottom - rc.top
+                if w < 30 or h < 20:
+                    return
+                # Ignore offscreen VB6 SSTab controls (parked at x ~ -4991)
+                if rc.left < grect.left - 300:
+                    return
+                cls_low = cls.lower()
+                if any(tok in cls_low for tok in ("listbox", "combolbox", "dropdown", "apexgrid", "tdb")):
+                    seen.add(hwnd)
+                    found.append((hwnd, cls, (rc.left, rc.top, rc.right, rc.bottom)))
+
+            # 1) Top-level popup windows belonging to CarsPlus's PID
+            WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+            def _enum_cb(hwnd: int, _lparam: int) -> bool:
+                pid = wintypes.DWORD(0)
+                user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                if pid.value == target_pid.value:
+                    _record(int(hwnd))
+                return True
+
+            try:
+                user32.EnumWindows(WNDENUMPROC(_enum_cb), 0)
+            except Exception:
+                pass
+
+            # 2) Child dropdown grids/listboxes inside Pickups (excluding the main Vehicle Details grid)
+            try:
+                p_wrap = pickups_win.wrapper_object() if hasattr(pickups_win, "wrapper_object") else pickups_win
+                for child in p_wrap.descendants():
+                    try:
+                        _record(int(child.handle))
+                    except Exception:
+                        continue
+            except Exception:
+                pass
+            return found
+
+        def _select_from_grid_dropdown(col_name: str, base_val: str, full_val: str) -> None:
+            """If CarsPlus opened a dropdown box for Model (or another lookup column), choose the matching item."""
+            import ctypes
+
+            popups = _find_visible_dropdown_popups()
+            # Filter out the tiny Collection Details Code|Desc grid if it somehow appeared,
+            # keeping popups positioned near or overlapping the Vehicle Details grid.
+            near_popups = [
+                p for p in popups if p[2][1] >= grect.top - 40 and p[2][0] >= grect.left - 40 and p[2][0] <= grect.right + 100
+            ]
+            if not near_popups:
+                LOGGER.info("No separate dropdown popup HWND detected for column %s (using typed value %r).", col_name, base_val)
+                return
+
+            user32 = ctypes.windll.user32
+            LB_GETCOUNT = 0x018B
+            LB_GETTEXTLEN = 0x018A
+            LB_GETTEXT = 0x0189
+            LB_SETCURSEL = 0x0186
+            LB_GETITEMRECT = 0x0198
+
+            for hwnd, cls, (l, t, r, b) in near_popups:
+                LOGGER.info("Detected %s dropdown popup: hwnd=%s class=%r rect=(L%d, T%d, R%d, B%d)", col_name, hex(hwnd), cls, l, t, r, b)
+                cls_low = cls.lower()
+                if "listbox" in cls_low or "combolbox" in cls_low:
+                    count = int(user32.SendMessageW(hwnd, LB_GETCOUNT, 0, 0))
+                    items: List[str] = []
+                    for i in range(max(0, min(count, 500))):
+                        n = int(user32.SendMessageW(hwnd, LB_GETTEXTLEN, i, 0))
+                        if n > 0:
+                            buf = ctypes.create_unicode_buffer(n + 2)
+                            user32.SendMessageW(hwnd, LB_GETTEXT, i, buf)
+                            items.append(buf.value.strip())
+                        else:
+                            items.append("")
+                    LOGGER.info("Dropdown %s ListBox has %d item(s); sample=%s", col_name, len(items), items[:12])
+                    # Prefer exact full_val, then exact base_val, then prefix match on base_val
+                    target_idx: Optional[int] = None
+                    full_u = full_val.strip().upper()
+                    base_u = base_val.strip().upper()
+                    for want in (full_u, base_u):
+                        if not want:
+                            continue
+                        for i, it in enumerate(items):
+                            if it.upper() == want:
+                                target_idx = i
+                                break
+                        if target_idx is not None:
+                            break
+                    if target_idx is None and base_u:
+                        for i, it in enumerate(items):
+                            if it.upper().startswith(base_u):
+                                target_idx = i
+                                break
+                    if target_idx is not None:
+                        LOGGER.info("Selecting %s dropdown item [%d]=%r", col_name, target_idx, items[target_idx])
+                        user32.SendMessageW(hwnd, LB_SETCURSEL, target_idx, 0)
+                        self._pause(0.2)
+                        from ctypes import wintypes
+
+                        irc = wintypes.RECT()
+                        if user32.SendMessageW(hwnd, LB_GETITEMRECT, target_idx, ctypes.byref(irc)) > 0:
+                            click_x = l + max(10, (irc.left + irc.right) // 2)
+                            click_y = t + max(6, (irc.top + irc.bottom) // 2)
+                            pwa_mouse.click(button="left", coords=(click_x, click_y))
+                        else:
+                            pwa_keyboard.send_keys("{ENTER}", pause=0.05)
+                        self._pause(0.35)
+                        return
+                else:
+                    # ApexGrid / TDBDropDown / custom popup: press ENTER to select the highlighted item,
+                    # and if the popup stays visible, click its first item row directly.
+                    pwa_keyboard.send_keys("{ENTER}", pause=0.05)
+                    self._pause(0.35)
+                    if user32.IsWindowVisible(hwnd):
+                        click_x = l + max(25, min(60, (r - l) // 3))
+                        click_y = t + (32 if (b - t) > 50 else max(10, (b - t) // 2))
+                        LOGGER.info(
+                            "Dropdown %s popup still visible after Enter; clicking first row at (%d, %d)",
+                            col_name,
+                            click_x,
+                            click_y,
+                        )
+                        pwa_mouse.click(button="left", coords=(click_x, click_y))
+                        self._pause(0.35)
+                    return
+
+        model_base, model_detail = _split_model_for_carsplus(vehicle.model)
+        LOGGER.info(
+            "CarsPlus Model split: raw=%r -> Model=%r, Detail=%r",
+            vehicle.model,
+            model_base,
+            model_detail,
+        )
+
         field_values = {
-            "Rego": vehicle.rego,
-            "Year": vehicle.year,
-            "Make": vehicle.make,
-            "Model": vehicle.model,
-            "Style": vehicle.style,
-            "Colour": vehicle.colour,
-            "Price": vehicle.price,
+            "Rego": vehicle.rego.strip().upper(),
+            "Year": vehicle.year.strip(),
+            "Make": vehicle.make.strip().upper(),
+            "Model": model_base,
+            "Style": vehicle.style.strip().upper(),
+            "Colour": vehicle.colour.strip().upper(),
+            "Price": vehicle.price.strip(),
             "TransportCost": "",
             "ArrivalInstructions": "",
             "UnregisteredCode": "",
-            "VIN": vehicle.vin,
+            "VIN": vehicle.vin.strip().upper(),
             "EngineNo": "",
-            "Detail": "",
+            "Detail": model_detail,
             "State": "",
             "RegExpiry": "",
             "FixedPrice": "",
@@ -2636,32 +2935,44 @@ class CarsPlusDriver:
         LOGGER.info("Populating Vehicle Details grid row 1 across %d columns: %s", len(self.config.pickup_grid_columns), self.config.pickup_grid_columns)
         for idx, col_name in enumerate(self.config.pickup_grid_columns):
             val = field_values.get(col_name, "")
+            if col_name == "Model":
+                # Give CarsPlus a moment to load the Make-filtered Model dropdown box
+                self._pause(0.45)
             if val:
-                pwa_keyboard.send_keys(_escape_send_keys(val), with_spaces=True, pause=0.03)
-                self._pause(0.35)
+                # Clear any pre-padded spaces / existing text so typing always starts at index 0
+                pwa_keyboard.send_keys("{HOME}+{END}{BACKSPACE}", pause=0.03)
+                self._pause(0.15)
+                pwa_keyboard.send_keys(_escape_send_keys(val), with_spaces=True, pause=0.05)
+                self._pause(0.45)
+                if col_name == "Model":
+                    _select_from_grid_dropdown("Model", model_base, vehicle.model)
             # Press TAB after every column — including the final column (FixedPrice) —
             # so Apex True DBGrid commits Row 1 and updates the bottom Total box.
             pwa_keyboard.send_keys("{TAB}", pause=0.05)
-            self._pause(0.25)
+            self._pause(0.28)
 
         self._pause(0.5)
 
         # Verify the bottom 'Total' box updated (row committed) before clicking OK
-        def _read_pickup_total() -> Optional[float]:
+        def _read_pickup_total(log_candidates: bool = False) -> Optional[float]:
             try:
                 p_wrap = pickups_win.wrapper_object() if hasattr(pickups_win, "wrapper_object") else pickups_win
+                bottom_ctrls = []
                 for child in p_wrap.descendants():
                     try:
                         crect = child.rectangle()
                         if crect.top < grect.bottom - 5:
                             continue
-                        cls_name = child.friendly_class_name() or ""
-                        raw_txt = (child.window_text() or "").strip().replace(",", "").replace("$", "")
-                        if raw_txt and re.fullmatch(r"\d+(?:\.\d{1,2})?", raw_txt):
-                            LOGGER.debug("Pickups bottom Total candidate class=%s text=%r rect=%s", cls_name, raw_txt, crect)
-                            return float(raw_txt)
+                        cls_name = child.class_name() or child.friendly_class_name() or ""
+                        raw_txt = (child.window_text() or "").strip()
+                        bottom_ctrls.append((cls_name, raw_txt, str(crect)))
+                        cleaned_num = raw_txt.replace(",", "").replace("$", "")
+                        if cleaned_num and re.fullmatch(r"\d+(?:\.\d{1,2})?", cleaned_num):
+                            return float(cleaned_num)
                     except Exception:
                         continue
+                if log_candidates and bottom_ctrls:
+                    LOGGER.info("Pickups controls below grid (Total not directly readable): %s", bottom_ctrls)
             except Exception:
                 pass
             return None
@@ -2672,7 +2983,7 @@ class CarsPlusDriver:
         except ValueError:
             expected_price = 0.0
 
-        total_val = _read_pickup_total()
+        total_val = _read_pickup_total(log_candidates=True)
         if total_val is not None:
             LOGGER.info("Pickups Total after tabbing all columns: %.2f", total_val)
             extra_tabs = 0

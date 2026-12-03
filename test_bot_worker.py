@@ -598,3 +598,13 @@ def test_playwright_ppsr_portal_cleared_and_encumbered(tmp_path: Path) -> None:
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_split_model_for_carsplus() -> None:
+    assert bw._split_model_for_carsplus("Kluger GXL") == ("KLUGER", "GXL")
+    assert bw._split_model_for_carsplus("HiLux SR5 4x4") == ("HILUX", "SR5 4X4")
+    assert bw._split_model_for_carsplus("Land Cruiser Sahara") == ("LAND CRUISER", "SAHARA")
+    assert bw._split_model_for_carsplus("Corolla Ascent Sport") == ("COROLLA", "ASCENT SPORT")
+    assert bw._split_model_for_carsplus("RAV4") == ("RAV4", "")
+    assert bw._split_model_for_carsplus("Santa Fe Highlander") == ("SANTA FE", "HIGHLANDER")
+
