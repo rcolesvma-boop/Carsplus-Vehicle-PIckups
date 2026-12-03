@@ -1,0 +1,485 @@
+#!/usr/bin/env python3
+"""Unit & integration tests for bot_worker.py (including real Playwright mock PPSR-B2G test)."""
+
+from __future__ import annotations
+
+import http.server
+import socketserver
+import threading
+import urllib.parse
+from email.message import EmailMessage
+from pathlib import Path
+from typing import List, Tuple
+from unittest.mock import MagicMock
+
+import pytest
+
+import bot_worker as bw
+
+
+# ------------------------------------------------------------------------------
+# Helpers
+# ------------------------------------------------------------------------------
+
+
+def make_raw_email(
+    subject: str,
+    body: str,
+    sender: str = "Dealer Dispatch <sales@huntervalleytoyota.com.au>",
+    message_id: str = "<msg-001@example.com>",
+    uid: str = "101",
+) -> bw.RawEmail:
+    msg = EmailMessage()
+    msg["From"] = sender
+    msg["To"] = "test@valleyauctions.com.au"
+    msg["Subject"] = subject
+    msg["Message-ID"] = message_id
+    msg.set_content(body)
+    return bw.parse_raw_email_bytes(msg.as_bytes(), uid=uid)
+
+
+def make_test_config(tmp_path: Path, dry_run: bool = True) -> bw.WorkerConfig:
+    cfg = bw.WorkerConfig(
+        dry_run=dry_run,
+        log_dir=tmp_path / "logs",
+        state_db_path=tmp_path / "data" / "state.db",
+        ppsr_evidence_dir=tmp_path / "logs" / "ppsr_evidence",
+        vendor_map={
+            "valley motor group": "VALMOT01",
+            "hunter valley toyota": "HVTOY01",
+        },
+        smtp_enabled=False,
+        playwright_headless=True,
+    )
+    return cfg
+
+
+# ------------------------------------------------------------------------------
+# 1. Config & Email Domain Verification Tests
+# ------------------------------------------------------------------------------
+
+
+def test_config_warns_on_valleyauctins_typo(tmp_path: Path) -> None:
+    env_file = tmp_path / "config.env"
+    env_file.write_text(
+        "IMAP_USER=test@valleyauctins.com.au\nIMAP_PASSWORD=secret\nDRY_RUN=true\n",
+        encoding="utf-8",
+    )
+    cfg = bw.WorkerConfig.from_env_file(env_file)
+    warnings = cfg.validate_and_warn()
+    assert any("valleyauctins.com.au" in w and "valleyauctions.com.au" in w for w in warnings)
+
+
+def test_config_accepts_correct_domain(tmp_path: Path) -> None:
+    env_file = tmp_path / "config.env"
+    env_file.write_text(
+        "IMAP_USER=test@valleyauctions.com.au\nIMAP_PASSWORD=realpass123\nDRY_RUN=true\n",
+        encoding="utf-8",
+    )
+    cfg = bw.WorkerConfig.from_env_file(env_file)
+    warnings = cfg.validate_and_warn()
+    assert not any("valleyauctins" in w for w in warnings)
+
+
+# ------------------------------------------------------------------------------
+# 2. Email Classification & Field Extraction Tests
+# ------------------------------------------------------------------------------
+
+
+def test_ignores_non_vehicle_emails(tmp_path: Path) -> None:
+    parser = bw.VehicleEmailParser(make_test_config(tmp_path))
+
+    newsletter = make_raw_email(
+        subject="Weekly Office Catering Menu",
+        body="Hi team, please submit your lunch orders before 2pm Friday.",
+    )
+    assert parser.is_vehicle_email(newsletter) is False
+
+    own_alert = make_raw_email(
+        subject="[CarsPlus RPA] WITHHOLD ALERT - PPSR Not Cleared (VIN JTMHU09J604123456)",
+        body="VIN: JTMHU09J604123456",
+    )
+    assert parser.is_vehicle_email(own_alert) is False
+
+
+def test_extracts_full_vehicle_intake_fields(tmp_path: Path) -> None:
+    cfg = make_test_config(tmp_path)
+    parser = bw.VehicleEmailParser(cfg)
+    raw = make_raw_email(
+        subject="Vehicle Purchase Intake - 2022 Toyota Hilux",
+        body=(
+            "Hi Valley Auctions,\n\n"
+            "Please book the following dealer purchase for pickup:\n"
+            "Vendor Name: Hunter Valley Toyota\n"
+            "VIN: MR0HA3CD400123456\n"
+            "Rego: NSW99A\n"
+            "Year: 2022\n"
+            "Make: Toyota\n"
+            "Model: Hilux SR5\n"
+            "Style: Dual Cab\n"
+            "Colour: Glacier White\n"
+            "Purchase Price: $48,500.00 inc GST\n"
+        ),
+    )
+    assert parser.is_vehicle_email(raw) is True
+    intake = parser.extract(raw)
+    assert intake.vendor_name == "Hunter Valley Toyota"
+    # Auto-matched from vendor_map!
+    assert intake.account_key == "HVTOY01"
+    assert intake.vin == "MR0HA3CD400123456"
+    assert intake.rego == "NSW99A"
+    assert intake.year == "2022"
+    assert intake.make == "Toyota"
+    assert intake.model == "Hilux SR5"
+    assert intake.style == "Dual Cab"
+    assert intake.colour == "Glacier White"
+    assert intake.price == "48500.00"
+    assert intake.missing_mandatory_fields() == []
+
+
+def test_rejects_invalid_vin_with_illegal_iso3779_chars(tmp_path: Path) -> None:
+    assert bw.is_valid_vin("MROHA3CD400123456") is False  # letter O is invalid per ISO 3779
+    assert bw.is_valid_vin("MR0HA3CD400123456") is True
+
+
+def test_flags_missing_vin_for_manual_review(tmp_path: Path) -> None:
+    cfg = make_test_config(tmp_path)
+    alerter = MagicMock()
+    carsplus = MagicMock()
+    ppsr = MagicMock()
+    monitor = MagicMock()
+
+    worker = bw.RpaWorker(
+        config=cfg,
+        monitor=monitor,
+        alerter=alerter,
+        carsplus=carsplus,
+        ppsr_portal=ppsr,
+    )
+
+    raw = make_raw_email(
+        subject="Vehicle Pickup Request",
+        body=(
+            "Dealer: Valley Motor Group\n"
+            "Rego: XYZ123\n"
+            "Year: 2021\n"
+            "Make: Ford\n"
+            "Model: Ranger\n"
+            "Purchase Price: $39,000\n"
+        ),
+        message_id="<missing-vin@example.com>",
+    )
+    outcome = worker.process_email(raw)
+    assert outcome.state == "MANUAL_REVIEW_MISSING_FIELDS"
+    assert alerter.send_alert.called
+    carsplus.book_pickup.assert_not_called()
+    ppsr.submit_and_verify_batch.assert_not_called()
+
+
+def test_flags_missing_account_key_when_dealer_search_disabled(tmp_path: Path) -> None:
+    cfg = make_test_config(tmp_path)
+    cfg.allow_dealer_name_search = False
+    alerter = MagicMock()
+    carsplus = MagicMock()
+    monitor = MagicMock()
+
+    worker = bw.RpaWorker(config=cfg, monitor=monitor, alerter=alerter, carsplus=carsplus)
+    raw = make_raw_email(
+        subject="Vehicle Intake",
+        body=(
+            "Vendor: Unlisted Motors Pty Ltd\n"
+            "VIN: 6FPAAAJGSW8R12345\n"
+            "Rego: AAA111\n"
+            "Year: 2020\n"
+            "Make: Mazda\n"
+            "Model: CX-5\n"
+            "Price: $27,500\n"
+        ),
+        message_id="<missing-acct@example.com>",
+    )
+    outcome = worker.process_email(raw)
+    assert outcome.state == "MANUAL_REVIEW_MISSING_FIELDS"
+    assert alerter.send_alert.called
+    carsplus.book_pickup.assert_not_called()
+
+
+# ------------------------------------------------------------------------------
+# 3. End-to-End Orchestrator Workflow Tests (Cleared vs Withheld vs Compliance)
+# ------------------------------------------------------------------------------
+
+
+def _sample_valid_email(msg_id: str = "<valid-001@example.com>") -> bw.RawEmail:
+    return make_raw_email(
+        subject="Vehicle Purchase - 2023 Mazda CX-5",
+        body=(
+            "Dealer Name: Valley Motor Group\n"
+            "Account Key: VALMOT01\n"
+            "VIN: JM0KF4WLA00987654\n"
+            "Rego: VMA202\n"
+            "Year: 2023\n"
+            "Make: Mazda\n"
+            "Model: CX-5 Touring\n"
+            "Style: SUV\n"
+            "Colour: Soul Red\n"
+            "Purchase Price: $34,900\n"
+        ),
+        message_id=msg_id,
+    )
+
+
+def test_dry_run_end_to_end(tmp_path: Path) -> None:
+    cfg = make_test_config(tmp_path, dry_run=True)
+    worker = bw.RpaWorker(config=cfg)
+    outcome = worker.process_email(_sample_valid_email("<dryrun-001@example.com>"))
+    assert outcome.state == "APPROVED_OK_TO_PAY"
+    assert outcome.booking is not None and outcome.booking.mta_no.startswith("DRY-MTA-")
+    assert outcome.ppsr is not None and outcome.ppsr.is_cleared is True
+    assert outcome.payment is not None and outcome.payment.payment_status == "OK TO PAY"
+
+
+def test_live_workflow_happy_path_approves_payment(tmp_path: Path) -> None:
+    cfg = make_test_config(tmp_path, dry_run=False)
+    monitor = MagicMock()
+    alerter = MagicMock()
+    carsplus = MagicMock()
+    ppsr_portal = MagicMock()
+
+    carsplus.book_pickup.return_value = bw.BookingResult(mta_no="MTA778899", account_key="VALMOT01")
+    carsplus.create_ppsr_batch.return_value = "4412"
+    ppsr_portal.submit_and_verify_batch.return_value = bw.PpsrResult(
+        batch_no="4412",
+        vin="JM0KF4WLA00987654",
+        ppsr_status="CLEARED",
+        wovr_status="CLEAR",
+        result_url="http://192.168.199.12/PPSR/PPSRBatchResult.aspx?BatchNum=4412",
+    )
+    carsplus.alter_payment_status_to_ok.return_value = bw.PaymentCheckStatus(
+        tax_invoice_received="YES",
+        stat_dec_received="YES",
+        dispute="NO",
+        ppsr_status="CLEARED",
+        payment_status="OK TO PAY",
+    )
+
+    worker = bw.RpaWorker(
+        config=cfg,
+        monitor=monitor,
+        alerter=alerter,
+        carsplus=carsplus,
+        ppsr_portal=ppsr_portal,
+    )
+    outcome = worker.process_email(_sample_valid_email("<live-ok-001@example.com>"))
+
+    assert outcome.state == "APPROVED_OK_TO_PAY"
+    carsplus.book_pickup.assert_called_once()
+    carsplus.create_ppsr_batch.assert_called_once()
+    ppsr_portal.submit_and_verify_batch.assert_called_once_with("4412", "JM0KF4WLA00987654")
+    carsplus.sync_ppsr_reply.assert_called_once()
+    carsplus.alter_payment_status_to_ok.assert_called_once()
+    alerter.send_alert.assert_not_called()
+    monitor.finalize_message.assert_called_once()
+
+    # Duplicate email protection
+    dup_outcome = worker.process_email(_sample_valid_email("<live-ok-001@example.com>"))
+    assert dup_outcome.state == "SKIPPED_DUPLICATE"
+
+
+def test_live_workflow_ppsr_encumbered_withholds_payment_and_alerts(tmp_path: Path) -> None:
+    cfg = make_test_config(tmp_path, dry_run=False)
+    monitor = MagicMock()
+    alerter = MagicMock()
+    carsplus = MagicMock()
+    ppsr_portal = MagicMock()
+
+    carsplus.book_pickup.return_value = bw.BookingResult(mta_no="MTA778900", account_key="VALMOT01")
+    carsplus.create_ppsr_batch.return_value = "4413"
+    ppsr_portal.submit_and_verify_batch.return_value = bw.PpsrResult(
+        batch_no="4413",
+        vin="JM0KF4WLA00987654",
+        ppsr_status="ENCUMBERED",
+        wovr_status="CLEAR",
+        result_url="http://192.168.199.12/PPSR/PPSRBatchResult.aspx?BatchNum=4413",
+    )
+
+    worker = bw.RpaWorker(
+        config=cfg,
+        monitor=monitor,
+        alerter=alerter,
+        carsplus=carsplus,
+        ppsr_portal=ppsr_portal,
+    )
+    outcome = worker.process_email(_sample_valid_email("<live-enc-001@example.com>"))
+
+    assert outcome.state == "WITHHELD_PPSR_ALERT"
+    carsplus.sync_ppsr_reply.assert_called_once()
+    carsplus.alter_payment_status_to_ok.assert_not_called()
+    alerter.send_alert.assert_called_once()
+    alert_subj = alerter.send_alert.call_args.kwargs["subject"]
+    assert "WITHHOLD" in alert_subj
+
+
+def test_live_workflow_compliance_mismatch_keeps_withhold(tmp_path: Path) -> None:
+    cfg = make_test_config(tmp_path, dry_run=False)
+    monitor = MagicMock()
+    alerter = MagicMock()
+    carsplus = MagicMock()
+    ppsr_portal = MagicMock()
+
+    carsplus.book_pickup.return_value = bw.BookingResult(mta_no="MTA778901", account_key="VALMOT01")
+    carsplus.create_ppsr_batch.return_value = "4414"
+    ppsr_portal.submit_and_verify_batch.return_value = bw.PpsrResult(
+        batch_no="4414",
+        vin="JM0KF4WLA00987654",
+        ppsr_status="CLEARED",
+        wovr_status="CLEAR",
+        result_url="http://192.168.199.12/PPSR/PPSRBatchResult.aspx?BatchNum=4414",
+    )
+    carsplus.alter_payment_status_to_ok.return_value = bw.PaymentCheckStatus(
+        tax_invoice_received="YES",
+        stat_dec_received="NO",
+        dispute="NO",
+        ppsr_status="CLEARED",
+        payment_status="WITHHOLD",
+    )
+
+    worker = bw.RpaWorker(
+        config=cfg,
+        monitor=monitor,
+        alerter=alerter,
+        carsplus=carsplus,
+        ppsr_portal=ppsr_portal,
+    )
+    outcome = worker.process_email(_sample_valid_email("<live-comp-001@example.com>"))
+
+    assert outcome.state == "WITHHELD_COMPLIANCE_REVIEW"
+    alerter.send_alert.assert_called_once()
+
+
+# ------------------------------------------------------------------------------
+# 4. Real Playwright Integration Test Against Local Mock PPSR-B2G Portal
+# ------------------------------------------------------------------------------
+
+
+def _start_mock_ppsr_server(
+    vin_results: dict[str, Tuple[str, str]],
+) -> Tuple[socketserver.TCPServer, str, List[str]]:
+    submitted_payloads: List[str] = []
+
+    class MockPpsrHandler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A003
+            return
+
+        def do_GET(self) -> None:  # noqa: N802
+            parsed = urllib.parse.urlparse(self.path)
+            qs = urllib.parse.parse_qs(parsed.query)
+            batch_num = qs.get("BatchNum", ["1001"])[0]
+
+            if parsed.path.endswith("/PPSR-Batch.aspx"):
+                rows_html = []
+                for idx, vin in enumerate(vin_results.keys()):
+                    rows_html.append(
+                        f"<tr>"
+                        f"<td><input type='checkbox' name='send_{idx}' value='{vin}' /></td>"
+                        f"<td>MTA{5000 + idx}</td>"
+                        f"<td>{vin}</td>"
+                        f"<td>NOT CHECKED</td>"
+                        f"</tr>"
+                    )
+                html_doc = f"""
+                <html><body>
+                  <h1>CarsPlus PPSR-B2G Batch {batch_num}</h1>
+                  <form method="POST" action="/PPSR/PPSR-Batch.aspx?BatchNum={batch_num}">
+                    <table id="gvBatch">
+                      <tr><th>Send</th><th>MTA No</th><th>VIN</th><th>Status</th></tr>
+                      {''.join(rows_html)}
+                    </table>
+                    <input type="submit" id="btnSendBatch" value="Send Batch" />
+                  </form>
+                </body></html>
+                """
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(html_doc.encode("utf-8"))
+                return
+
+            if parsed.path.endswith("/PPSRBatchResult.aspx"):
+                rows_html = []
+                for idx, (vin, (ppsr_st, wovr_st)) in enumerate(vin_results.items()):
+                    rows_html.append(
+                        f"<tr>"
+                        f"<td>MTA{5000 + idx}</td>"
+                        f"<td>{vin}</td>"
+                        f"<td>{ppsr_st}</td>"
+                        f"<td>{wovr_st}</td>"
+                        f"</tr>"
+                    )
+                html_doc = f"""
+                <html><body>
+                  <h1>CarsPlus PPSR-B2G Batch Results {batch_num}</h1>
+                  <table id="gvResults">
+                    <tr><th>MTA No</th><th>VIN</th><th>PPSR Status</th><th>WOVR Status</th></tr>
+                    {''.join(rows_html)}
+                  </table>
+                </body></html>
+                """
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(html_doc.encode("utf-8"))
+                return
+
+            self.send_response(404)
+            self.end_headers()
+
+        def do_POST(self) -> None:  # noqa: N802
+            parsed = urllib.parse.urlparse(self.path)
+            qs = urllib.parse.parse_qs(parsed.query)
+            batch_num = qs.get("BatchNum", ["1001"])[0]
+            length = int(self.headers.get("Content-Length", "0"))
+            body = self.rfile.read(length).decode("utf-8", errors="replace")
+            submitted_payloads.append(body)
+
+            self.send_response(302)
+            self.send_header("Location", f"/PPSR/PPSRBatchResult.aspx?BatchNum={batch_num}")
+            self.end_headers()
+
+    httpd = socketserver.TCPServer(("127.0.0.1", 0), MockPpsrHandler)
+    port = httpd.server_address[1]
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    return httpd, f"http://127.0.0.1:{port}/PPSR", submitted_payloads
+
+
+def test_playwright_ppsr_portal_cleared_and_encumbered(tmp_path: Path) -> None:
+    vin_clear = "MR0HA3CD400123456"
+    vin_enc = "6FPAAAJGSW8R99999"
+    httpd, base_url, submitted = _start_mock_ppsr_server(
+        {
+            vin_clear: ("CLEARED", "CLEAR"),
+            vin_enc: ("ENCUMBERED", "WRITTEN OFF"),
+        }
+    )
+    try:
+        cfg = make_test_config(tmp_path, dry_run=False)
+        cfg.ppsr_base_url = base_url
+        cfg.playwright_headless = True
+        driver = bw.PpsrPortalDriver(cfg)
+
+        # Case 1: Cleared VIN
+        res_clear = driver.submit_and_verify_batch("1042", vin_clear)
+        assert res_clear.batch_no == "1042"
+        assert res_clear.ppsr_status == "CLEARED"
+        assert res_clear.wovr_status == "CLEAR"
+        assert res_clear.is_cleared is True
+        assert res_clear.evidence_path and Path(res_clear.evidence_path).exists()
+        assert any(vin_clear in payload for payload in submitted)
+
+        # Case 2: Encumbered / Written-off VIN
+        res_enc = driver.submit_and_verify_batch("1043", vin_enc)
+        assert res_enc.ppsr_status == "ENCUMBERED"
+        assert res_enc.wovr_status == "WRITTEN OFF"
+        assert res_enc.is_cleared is False
+    finally:
+        httpd.shutdown()
+        httpd.server_close()

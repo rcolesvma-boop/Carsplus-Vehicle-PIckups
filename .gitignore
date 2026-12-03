@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+logs/
+data/
+*.db
+*.sqlite3
+vendor_map.json
+ui_selectors.json
+config.local.env

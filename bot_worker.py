@@ -1,0 +1,2335 @@
+#!/usr/bin/env python3
+"""CarsPlus v3.43.1 & PPSR-B2G Background Windows RPA Worker.
+
+Monitors an IMAP inbox (default: test@valleyauctions.com.au) for vehicle
+intake/purchase emails and automates:
+  1. Vehicle booking in CarsPlus (`Daily Jobs > Pickup > Pickups`, Ctrl+U).
+  2. PPSR batch creation in CarsPlus (`Daily Jobs > PPSR - WOVR > New PPSR Batch`),
+     B2G web submission & verification via Playwright (`http://192.168.199.12/PPSR/`),
+     and REVS/PPSR reply sync back to CarsPlus.
+  3. Payment status approval in CarsPlus (`Daily Jobs > Payments > Alter Payment Status`)
+     ONLY when PPSR Status == CLEARED, WOVR Status == CLEAR, and all statutory
+     document/dispute checks pass; otherwise leaves WITHHOLD and sends an alert email.
+
+Run safely in dry-run mode first:
+    python bot_worker.py --config config.env --dry-run --once
+"""
+
+from __future__ import annotations
+
+import argparse
+import email
+import email.header
+import email.message
+import email.utils
+import html
+import imaplib
+import json
+import logging
+import logging.handlers
+import os
+import re
+import signal
+import smtplib
+import sqlite3
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from pathlib import Path
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+
+try:
+    from dotenv import dotenv_values
+except ImportError:  # pragma: no cover - fallback parser included below
+    dotenv_values = None  # type: ignore[assignment]
+
+
+LOGGER = logging.getLogger("carsplus_rpa")
+
+# ISO 3779 VIN: 17 alphanumeric chars excluding I, O, Q
+VIN_STRICT_RE = re.compile(r"\b([A-HJ-NPR-Z0-9]{17})\b", re.IGNORECASE)
+VIN_LABELED_RE = re.compile(
+    r"(?:VIN|Chassis(?:\s*(?:No|Number|#))?|Vehicle\s*ID)\s*[:#=\-]\s*([A-HJ-NPR-Z0-9][A-HJ-NPR-Z0-9\-\s]{15,22})",
+    re.IGNORECASE,
+)
+
+# Common typo explicitly flagged in project spec
+KNOWN_TYPO_DOMAINS = ("valleyauctins.com.au",)
+EXPECTED_DOMAIN = "valleyauctions.com.au"
+
+ALERT_SUBJECT_PREFIX = "[CarsPlus RPA]"
+
+# Default Win32 UI selector map (overridable via UI_SELECTORS_FILE JSON)
+DEFAULT_UI_SELECTORS: Dict[str, Dict[str, Any]] = {
+    "pickups_window": {"title_re": r".*Pickup.*"},
+    "search_window": {"title_re": r".*Search.*"},
+    "ppsr_create_batch_window": {"title_re": r".*Vehicle\s*-\s*PPSR\s*-\s*Create\s*Batch.*"},
+    "ppsr_reply_window": {"title_re": r".*(?:Process\s*REVS\s*Reply|PPSR\s*-\s*Batch\s*Details).*"},
+    "alter_payment_search_window": {"title_re": r".*Alter\s*Payment\s*Status(?!.*Change).*"},
+    "alter_payment_change_window": {"title_re": r".*Alter\s*Payment\s*Status\s*-\s*Change.*"},
+    "controls": {
+        # Step 1: Pickups header controls
+        "account_type": {"title_re": r".*Account\s*Type.*", "class_name_re": r".*Combo.*"},
+        "division": {"title_re": r".*Division.*", "class_name_re": r".*Combo.*"},
+        "category": {"title_re": r".*Category.*", "class_name_re": r".*Combo.*"},
+        "purch_cons": {"title_re": r".*Purch\.?/Cons\.?.*", "class_name_re": r".*Combo.*"},
+        "account_key": {"title_re": r".*Account\s*Key.*", "class_name_re": r".*Edit.*"},
+        "account_search_btn": {"title_re": r".*Search.*", "class_name_re": r".*Button.*"},
+        "search_find_by": {"title_re": r".*Find\s*By.*", "class_name_re": r".*Combo.*"},
+        "search_text": {"title_re": r".*(?:Search|Find|Look\s*for|Value).*", "class_name_re": r".*Edit.*"},
+        "search_go_btn": {"title_re": r".*(?:Find|Search|Go).*", "class_name_re": r".*Button.*"},
+        "search_results_list": {"class_name_re": r".*(?:Grid|ListView|ListBox).*"},
+        "tab_control": {"class_name_re": r".*(?:TabControl|TPageControl).*"},
+        "vehicle_grid": {"class_name_re": r".*(?:Grid|ListView).*"},
+        "mta_no_field": {"title_re": r".*(?:MTA\s*No|Stock\s*No).*", "class_name_re": r".*(?:Edit|Static).*"},
+        # Step 2: New PPSR Batch
+        "batch_type": {"title_re": r".*Batch\s*Type.*", "class_name_re": r".*Combo.*"},
+        "get_batch_btn": {"title_re": r".*Get\s*Batch.*", "class_name_re": r".*Button.*"},
+        "batch_no_field": {"title_re": r".*Batch\s*(?:No|Num|Number).*", "class_name_re": r".*(?:Edit|Static).*"},
+        "batch_grid": {"class_name_re": r".*(?:Grid|ListView).*"},
+        "process_reply_btn": {"title_re": r".*(?:Process|Sync|Import|Apply|OK).*", "class_name_re": r".*Button.*"},
+        # Step 3: Alter Payment Status
+        "payment_mta_search": {"title_re": r".*MTA\s*(?:No|Number).*", "class_name_re": r".*Edit.*"},
+        "payment_rego_search": {"title_re": r".*Reg(?:o|istration).*", "class_name_re": r".*Edit.*"},
+        "tax_invoice_status": {"title_re": r".*Tax\s*Invoice.*"},
+        "stat_dec_status": {"title_re": r".*Stat\s*Dec.*"},
+        "dispute_status": {"title_re": r".*Dispute.*"},
+        "ppsr_status_field": {"title_re": r".*PPSR\s*Status.*"},
+        "payment_status_field": {"title_re": r".*Payment\s*Status.*"},
+        "update_btn": {"title_re": r"^&?Update$", "class_name_re": r".*Button.*"},
+        "ok_btn": {"title_re": r"^&?OK$", "class_name_re": r".*Button.*"},
+        "cancel_btn": {"title_re": r"^&?Cancel$", "class_name_re": r".*Button.*"},
+    },
+}
+
+
+# ------------------------------------------------------------------------------
+# Exceptions
+# ------------------------------------------------------------------------------
+
+
+class RpaError(Exception):
+    """Base error for RPA automation failures."""
+
+
+class UiAutomationError(RpaError):
+    """Raised when a CarsPlus Win32 UI interaction fails."""
+
+
+class PpsrPortalError(RpaError):
+    """Raised when the PPSR-B2G web portal workflow fails."""
+
+
+class DealerNotFoundError(RpaError):
+    """Raised when a vendor cannot be matched to a CarsPlus AccountKey."""
+
+
+# ------------------------------------------------------------------------------
+# Configuration
+# ------------------------------------------------------------------------------
+
+
+def _parse_bool(val: Optional[str], default: bool = False) -> bool:
+    if val is None or val == "":
+        return default
+    return str(val).strip().lower() in {"1", "true", "yes", "y", "on"}
+
+
+def _parse_env_file_fallback(path: Path) -> Dict[str, str]:
+    """Minimal .env parser used if python-dotenv is not installed."""
+    values: Dict[str, str] = {}
+    if not path.exists():
+        return values
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        key = key.strip()
+        val = val.strip()
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+            val = val[1:-1]
+        values[key] = val
+    return values
+
+
+def _load_env_map(config_path: Path) -> Dict[str, str]:
+    file_vals: Dict[str, str] = {}
+    if config_path.exists():
+        if dotenv_values is not None:
+            raw = dotenv_values(str(config_path))
+            file_vals = {k: (v or "") for k, v in raw.items() if k}
+        else:
+            file_vals = _parse_env_file_fallback(config_path)
+    merged = dict(file_vals)
+    # Process environment variables override file values when explicitly set
+    for k, v in os.environ.items():
+        if k in merged or k.startswith(
+            ("DRY_RUN", "IMAP_", "SMTP_", "ALERT_", "LLM_", "CARSPLUS_", "UI_", "PICKUP_", "PPSR_", "PLAYWRIGHT_", "POLL_", "LOG_", "STATE_", "VENDOR_", "ALLOW_")
+        ):
+            merged[k] = v
+    return merged
+
+
+@dataclass
+class WorkerConfig:
+    dry_run: bool = True
+    poll_interval_seconds: int = 30
+    log_level: str = "INFO"
+    log_dir: Path = Path("./logs")
+    state_db_path: Path = Path("./data/rpa_state.db")
+
+    # IMAP
+    imap_host: str = "outlook.office365.com"
+    imap_port: int = 993
+    imap_use_ssl: bool = True
+    imap_user: str = "test@valleyauctions.com.au"
+    imap_password: str = ""
+    imap_mailbox: str = "INBOX"
+    imap_mark_seen_on_process: bool = True
+    imap_processed_folder: str = ""
+    imap_manual_review_folder: str = ""
+
+    # SMTP
+    smtp_enabled: bool = True
+    smtp_host: str = "smtp.office365.com"
+    smtp_port: int = 587
+    smtp_use_tls: bool = True
+    smtp_user: str = "test@valleyauctions.com.au"
+    smtp_password: str = ""
+    smtp_from: str = "test@valleyauctions.com.au"
+    alert_email_to: List[str] = field(default_factory=lambda: ["accounts@valleyauctions.com.au"])
+
+    # Extraction / LLM
+    llm_enabled: bool = False
+    llm_api_base_url: str = "https://api.openai.com/v1"
+    llm_api_key: str = ""
+    llm_model: str = "gpt-4o-mini"
+    llm_timeout_seconds: int = 25
+    vendor_map_file: Optional[Path] = None
+    allow_dealer_name_search: bool = True
+
+    # CarsPlus Win32
+    carsplus_window_title_re: str = r".*CarsPlus.*Valley Motor Auctions.*v3\.43\.1.*"
+    ui_timeout_seconds: float = 20.0
+    ui_action_delay_seconds: float = 0.45
+    ui_retry_attempts: int = 3
+    ui_selectors_file: Optional[Path] = None
+    pickup_account_type: str = "DEALER"
+    pickup_division: str = "VEHICLES"
+    pickup_category: str = "VEHICLE"
+    pickup_purch_cons: str = "PURCHASE"
+    pickup_grid_columns: List[str] = field(
+        default_factory=lambda: ["Rego", "Year", "Make", "Model", "Style", "Colour", "Price", "VIN"]
+    )
+
+    # PPSR-B2G Playwright
+    ppsr_base_url: str = "http://192.168.199.12/PPSR"
+    playwright_cdp_url: str = ""
+    playwright_headless: bool = False
+    playwright_timeout_seconds: float = 30.0
+    ppsr_result_timeout_seconds: float = 90.0
+    ppsr_evidence_dir: Path = Path("./logs/ppsr_evidence")
+
+    # Loaded auxiliary maps
+    vendor_map: Dict[str, str] = field(default_factory=dict)
+    ui_selectors: Dict[str, Any] = field(default_factory=lambda: json.loads(json.dumps(DEFAULT_UI_SELECTORS)))
+
+    @classmethod
+    def from_env_file(cls, config_path: Path) -> "WorkerConfig":
+        env = _load_env_map(config_path)
+        get = env.get
+
+        alert_raw = get("ALERT_EMAIL_TO", "accounts@valleyauctions.com.au")
+        alert_list = [addr.strip() for addr in alert_raw.split(",") if addr.strip()]
+
+        grid_cols_raw = get("PICKUP_GRID_COLUMNS", "Rego,Year,Make,Model,Style,Colour,Price,VIN")
+        grid_cols = [c.strip() for c in grid_cols_raw.split(",") if c.strip()]
+
+        vendor_map_path = Path(get("VENDOR_MAP_FILE", "")).expanduser() if get("VENDOR_MAP_FILE") else None
+        ui_sel_path = Path(get("UI_SELECTORS_FILE", "")).expanduser() if get("UI_SELECTORS_FILE") else None
+
+        cfg = cls(
+            dry_run=_parse_bool(get("DRY_RUN"), True),
+            poll_interval_seconds=max(5, int(get("POLL_INTERVAL_SECONDS") or 30)),
+            log_level=(get("LOG_LEVEL") or "INFO").upper(),
+            log_dir=Path(get("LOG_DIR") or "./logs"),
+            state_db_path=Path(get("STATE_DB_PATH") or "./data/rpa_state.db"),
+            imap_host=get("IMAP_HOST") or "outlook.office365.com",
+            imap_port=int(get("IMAP_PORT") or 993),
+            imap_use_ssl=_parse_bool(get("IMAP_USE_SSL"), True),
+            imap_user=get("IMAP_USER") or "test@valleyauctions.com.au",
+            imap_password=get("IMAP_PASSWORD") or "",
+            imap_mailbox=get("IMAP_MAILBOX") or "INBOX",
+            imap_mark_seen_on_process=_parse_bool(get("IMAP_MARK_SEEN_ON_PROCESS"), True),
+            imap_processed_folder=get("IMAP_PROCESSED_FOLDER") or "",
+            imap_manual_review_folder=get("IMAP_MANUAL_REVIEW_FOLDER") or "",
+            smtp_enabled=_parse_bool(get("SMTP_ENABLED"), True),
+            smtp_host=get("SMTP_HOST") or "smtp.office365.com",
+            smtp_port=int(get("SMTP_PORT") or 587),
+            smtp_use_tls=_parse_bool(get("SMTP_USE_TLS"), True),
+            smtp_user=get("SMTP_USER") or get("IMAP_USER") or "test@valleyauctions.com.au",
+            smtp_password=get("SMTP_PASSWORD") or get("IMAP_PASSWORD") or "",
+            smtp_from=get("SMTP_FROM") or get("IMAP_USER") or "test@valleyauctions.com.au",
+            alert_email_to=alert_list,
+            llm_enabled=_parse_bool(get("LLM_ENABLED"), False),
+            llm_api_base_url=(get("LLM_API_BASE_URL") or "https://api.openai.com/v1").rstrip("/"),
+            llm_api_key=get("LLM_API_KEY") or "",
+            llm_model=get("LLM_MODEL") or "gpt-4o-mini",
+            llm_timeout_seconds=int(get("LLM_TIMEOUT_SECONDS") or 25),
+            vendor_map_file=vendor_map_path,
+            allow_dealer_name_search=_parse_bool(get("ALLOW_DEALER_NAME_SEARCH"), True),
+            carsplus_window_title_re=get("CARSPLUS_WINDOW_TITLE_RE")
+            or r".*CarsPlus.*Valley Motor Auctions.*v3\.43\.1.*",
+            ui_timeout_seconds=float(get("UI_TIMEOUT_SECONDS") or 20.0),
+            ui_action_delay_seconds=float(get("UI_ACTION_DELAY_SECONDS") or 0.45),
+            ui_retry_attempts=max(1, int(get("UI_RETRY_ATTEMPTS") or 3)),
+            ui_selectors_file=ui_sel_path,
+            pickup_account_type=get("PICKUP_ACCOUNT_TYPE") or "DEALER",
+            pickup_division=get("PICKUP_DIVISION") or "VEHICLES",
+            pickup_category=get("PICKUP_CATEGORY") or "VEHICLE",
+            pickup_purch_cons=get("PICKUP_PURCH_CONS") or "PURCHASE",
+            pickup_grid_columns=grid_cols,
+            ppsr_base_url=(get("PPSR_BASE_URL") or "http://192.168.199.12/PPSR").rstrip("/"),
+            playwright_cdp_url=(get("PLAYWRIGHT_CDP_URL") or "").strip(),
+            playwright_headless=_parse_bool(get("PLAYWRIGHT_HEADLESS"), False),
+            playwright_timeout_seconds=float(get("PLAYWRIGHT_TIMEOUT_SECONDS") or 30.0),
+            ppsr_result_timeout_seconds=float(get("PPSR_RESULT_TIMEOUT_SECONDS") or 90.0),
+            ppsr_evidence_dir=Path(get("PPSR_EVIDENCE_DIR") or "./logs/ppsr_evidence"),
+        )
+
+        # Load optional vendor map
+        if cfg.vendor_map_file and cfg.vendor_map_file.exists():
+            try:
+                raw_map = json.loads(cfg.vendor_map_file.read_text(encoding="utf-8"))
+                cfg.vendor_map = {
+                    _normalize_key(k): str(v).strip()
+                    for k, v in raw_map.items()
+                    if not str(k).startswith("_") and str(v).strip()
+                }
+            except Exception as exc:
+                LOGGER.warning("Failed to load vendor map %s: %s", cfg.vendor_map_file, exc)
+
+        # Load optional UI selector overrides
+        if cfg.ui_selectors_file and cfg.ui_selectors_file.exists():
+            try:
+                overrides = json.loads(cfg.ui_selectors_file.read_text(encoding="utf-8"))
+                _deep_merge_dict(cfg.ui_selectors, overrides)
+            except Exception as exc:
+                LOGGER.warning("Failed to load UI selectors %s: %s", cfg.ui_selectors_file, exc)
+
+        return cfg
+
+    def validate_and_warn(self) -> List[str]:
+        warnings: List[str] = []
+        for field_name, addr in [
+            ("IMAP_USER", self.imap_user),
+            ("SMTP_USER", self.smtp_user),
+            ("SMTP_FROM", self.smtp_from),
+        ]:
+            lower_addr = addr.lower()
+            for typo in KNOWN_TYPO_DOMAINS:
+                if typo in lower_addr:
+                    warnings.append(
+                        f"{field_name}='{addr}' contains potential typo domain '{typo}' "
+                        f"(expected '{EXPECTED_DOMAIN}'). Verify mailbox spelling!"
+                    )
+        if not self.imap_password or self.imap_password == "CHANGE_ME_APP_PASSWORD":
+            warnings.append("IMAP_PASSWORD is blank or still set to placeholder 'CHANGE_ME_APP_PASSWORD'.")
+        if self.llm_enabled and not self.llm_api_key:
+            warnings.append("LLM_ENABLED=true but LLM_API_KEY is empty; falling back to regex parser.")
+        if not self.dry_run and sys.platform != "win32":
+            warnings.append(
+                f"DRY_RUN=false on non-Windows platform ({sys.platform}); CarsPlus pywinauto requires Windows."
+            )
+        return warnings
+
+
+def _deep_merge_dict(base: Dict[str, Any], updates: Dict[str, Any]) -> None:
+    for k, v in updates.items():
+        if isinstance(v, dict) and isinstance(base.get(k), dict):
+            _deep_merge_dict(base[k], v)
+        else:
+            base[k] = v
+
+
+def _normalize_key(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", value.lower()).strip()
+
+
+# ------------------------------------------------------------------------------
+# Data Models
+# ------------------------------------------------------------------------------
+
+
+@dataclass
+class RawEmail:
+    uid: str
+    message_id: str
+    sender: str
+    subject: str
+    date: str
+    body_text: str
+    raw_bytes: bytes = b""
+
+
+@dataclass
+class VehicleIntake:
+    vendor_name: str = ""
+    account_key: str = ""
+    vin: str = ""
+    rego: str = ""
+    year: str = ""
+    make: str = ""
+    model: str = ""
+    style: str = ""
+    colour: str = ""
+    price: str = ""
+    extraction_source: str = "regex"
+
+    def missing_mandatory_fields(self, allow_dealer_name_search: bool = True) -> List[str]:
+        missing: List[str] = []
+        if not is_valid_vin(self.vin):
+            missing.append("VIN (valid 17-character alphanumeric)")
+        if not self.account_key:
+            if allow_dealer_name_search:
+                if not self.vendor_name:
+                    missing.append("Account Key (and Vendor/Dealer Name for CarsPlus lookup)")
+            else:
+                missing.append("Account Key")
+        return missing
+
+    def to_log_dict(self) -> Dict[str, str]:
+        return {
+            "vendor_name": self.vendor_name,
+            "account_key": self.account_key,
+            "vin": self.vin,
+            "rego": self.rego,
+            "year": self.year,
+            "make": self.make,
+            "model": self.model,
+            "style": self.style,
+            "colour": self.colour,
+            "price": self.price,
+            "extraction_source": self.extraction_source,
+        }
+
+
+@dataclass
+class BookingResult:
+    mta_no: str
+    account_key: str
+    raw_confirmation: str = ""
+
+
+@dataclass
+class PpsrResult:
+    batch_no: str
+    vin: str
+    ppsr_status: str
+    wovr_status: str
+    result_url: str
+    evidence_path: Optional[str] = None
+
+    @property
+    def is_cleared(self) -> bool:
+        return self.ppsr_status.strip().upper() == "CLEARED" and self.wovr_status.strip().upper() == "CLEAR"
+
+
+@dataclass
+class PaymentCheckStatus:
+    tax_invoice_received: str
+    stat_dec_received: str
+    dispute: str
+    ppsr_status: str
+    payment_status: str
+
+    def compliance_failures(self) -> List[str]:
+        failures: List[str] = []
+        if self.tax_invoice_received.strip().upper() != "YES":
+            failures.append(
+                f"Tax Invoice \\ Statutory Documents Received='{self.tax_invoice_received}' (expected 'YES')"
+            )
+        if self.stat_dec_received.strip().upper() != "YES":
+            failures.append(f"Stat Dec Received='{self.stat_dec_received}' (expected 'YES')")
+        if self.dispute.strip().upper() != "NO":
+            failures.append(f"Dispute='{self.dispute}' (expected 'NO')")
+        if self.ppsr_status.strip().upper() != "CLEARED":
+            failures.append(f"PPSR Status='{self.ppsr_status}' (expected 'CLEARED')")
+        return failures
+
+    @property
+    def is_compliant(self) -> bool:
+        return len(self.compliance_failures()) == 0
+
+
+@dataclass
+class ProcessingOutcome:
+    state: str
+    summary: str
+    vehicle: Optional[VehicleIntake] = None
+    booking: Optional[BookingResult] = None
+    ppsr: Optional[PpsrResult] = None
+    payment: Optional[PaymentCheckStatus] = None
+
+
+# ------------------------------------------------------------------------------
+# Logging Setup
+# ------------------------------------------------------------------------------
+
+
+def setup_logging(log_dir: Path, level_name: str = "INFO") -> None:
+    log_dir.mkdir(parents=True, exist_ok=True)
+    level = getattr(logging, level_name.upper(), logging.INFO)
+    fmt = logging.Formatter(
+        fmt="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
+
+    root = logging.getLogger()
+    root.setLevel(level)
+    root.handlers.clear()
+
+    stream_handler = logging.StreamHandler(sys.stdout)
+    stream_handler.setFormatter(fmt)
+    root.addHandler(stream_handler)
+
+    file_handler = logging.handlers.RotatingFileHandler(
+        log_dir / "bot_worker.log",
+        maxBytes=10 * 1024 * 1024,
+        backupCount=10,
+        encoding="utf-8",
+    )
+    file_handler.setFormatter(fmt)
+    root.addHandler(file_handler)
+
+
+# ------------------------------------------------------------------------------
+# State & Audit Store (SQLite)
+# ------------------------------------------------------------------------------
+
+
+class StateStore:
+    """SQLite persistence for idempotency and audit tracking."""
+
+    def __init__(self, db_path: Path) -> None:
+        self.db_path = db_path
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._init_db()
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(str(self.db_path))
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    def _init_db(self) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS processed_emails (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    message_id TEXT UNIQUE NOT NULL,
+                    imap_uid TEXT,
+                    sender TEXT,
+                    subject TEXT,
+                    vin TEXT,
+                    account_key TEXT,
+                    mta_no TEXT,
+                    batch_no TEXT,
+                    ppsr_status TEXT,
+                    wovr_status TEXT,
+                    payment_status TEXT,
+                    state TEXT NOT NULL,
+                    details TEXT,
+                    dry_run INTEGER NOT NULL DEFAULT 1,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_processed_vin ON processed_emails (vin)")
+
+    def is_email_processed(self, message_id: str, include_dry_run: bool = False) -> bool:
+        query = "SELECT 1 FROM processed_emails WHERE message_id = ?"
+        if not include_dry_run:
+            query += " AND dry_run = 0"
+        with self._connect() as conn:
+            row = conn.execute(query, (message_id,)).fetchone()
+            return row is not None
+
+    def is_vin_already_booked(self, vin: str) -> bool:
+        if not vin:
+            return False
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT 1 FROM processed_emails
+                WHERE vin = ? AND dry_run = 0
+                  AND state IN ('APPROVED_OK_TO_PAY', 'WITHHELD_PPSR_ALERT', 'WITHHELD_COMPLIANCE_REVIEW')
+                LIMIT 1
+                """,
+                (vin.upper(),),
+            ).fetchone()
+            return row is not None
+
+    def record(
+        self,
+        raw_email: RawEmail,
+        outcome: ProcessingOutcome,
+        dry_run: bool,
+    ) -> None:
+        now = datetime.now(timezone.utc).isoformat()
+        v = outcome.vehicle
+        b = outcome.booking
+        p = outcome.ppsr
+        pay = outcome.payment
+
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO processed_emails (
+                    message_id, imap_uid, sender, subject, vin, account_key,
+                    mta_no, batch_no, ppsr_status, wovr_status, payment_status,
+                    state, details, dry_run, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(message_id) DO UPDATE SET
+                    vin=excluded.vin,
+                    account_key=excluded.account_key,
+                    mta_no=excluded.mta_no,
+                    batch_no=excluded.batch_no,
+                    ppsr_status=excluded.ppsr_status,
+                    wovr_status=excluded.wovr_status,
+                    payment_status=excluded.payment_status,
+                    state=excluded.state,
+                    details=excluded.details,
+                    dry_run=excluded.dry_run,
+                    updated_at=excluded.updated_at
+                """,
+                (
+                    raw_email.message_id,
+                    raw_email.uid,
+                    raw_email.sender,
+                    raw_email.subject,
+                    v.vin if v else "",
+                    (b.account_key if b else (v.account_key if v else "")),
+                    b.mta_no if b else "",
+                    p.batch_no if p else "",
+                    p.ppsr_status if p else "",
+                    p.wovr_status if p else "",
+                    pay.payment_status if pay else ("WITHHOLD" if p and not p.is_cleared else ""),
+                    outcome.state,
+                    outcome.summary,
+                    1 if dry_run else 0,
+                    now,
+                    now,
+                ),
+            )
+
+
+# ------------------------------------------------------------------------------
+# Email Decoding, Monitoring (IMAP), and Alerting (SMTP)
+# ------------------------------------------------------------------------------
+
+
+def _decode_mime_header(value: Optional[str]) -> str:
+    if not value:
+        return ""
+    parts = email.header.decode_header(value)
+    decoded: List[str] = []
+    for chunk, charset in parts:
+        if isinstance(chunk, bytes):
+            decoded.append(chunk.decode(charset or "utf-8", errors="replace"))
+        else:
+            decoded.append(str(chunk))
+    return "".join(decoded).strip()
+
+
+def _strip_html(raw_html: str) -> str:
+    text = re.sub(r"(?is)<(script|style).*?>.*?</\1>", " ", raw_html)
+    text = re.sub(r"(?i)<br\s*/?>", "\n", text)
+    text = re.sub(r"(?i)</(p|div|tr|li|h[1-6])>", "\n", text)
+    text = re.sub(r"(?i)</(td|th)>", " | ", text)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = html.unescape(text)
+    lines = [re.sub(r"[ \t]+", " ", ln).strip() for ln in text.splitlines()]
+    return "\n".join(ln for ln in lines if ln)
+
+
+def parse_raw_email_bytes(raw_bytes: bytes, uid: str = "0") -> RawEmail:
+    msg = email.message_from_bytes(raw_bytes)
+    subject = _decode_mime_header(msg.get("Subject"))
+    sender = _decode_mime_header(msg.get("From"))
+    date_str = _decode_mime_header(msg.get("Date"))
+    message_id = (msg.get("Message-ID") or f"<uid-{uid}-{abs(hash(subject + sender))}@local>").strip()
+
+    plain_chunks: List[str] = []
+    html_chunks: List[str] = []
+    attachment_text_chunks: List[str] = []
+
+    if msg.is_multipart():
+        for part in msg.walk():
+            content_type = (part.get_content_type() or "").lower()
+            disposition = (part.get("Content-Disposition") or "").lower()
+            filename = _decode_mime_header(part.get_filename())
+            payload = part.get_payload(decode=True)
+            if payload is None:
+                continue
+            charset = part.get_content_charset() or "utf-8"
+            if "attachment" in disposition:
+                if filename.lower().endswith((".txt", ".csv")):
+                    attachment_text_chunks.append(payload.decode(charset, errors="replace"))
+                continue
+            if content_type == "text/plain":
+                plain_chunks.append(payload.decode(charset, errors="replace"))
+            elif content_type == "text/html":
+                html_chunks.append(_strip_html(payload.decode(charset, errors="replace")))
+    else:
+        payload = msg.get_payload(decode=True)
+        if payload is not None:
+            charset = msg.get_content_charset() or "utf-8"
+            content_type = (msg.get_content_type() or "").lower()
+            decoded = payload.decode(charset, errors="replace")
+            if content_type == "text/html":
+                html_chunks.append(_strip_html(decoded))
+            else:
+                plain_chunks.append(decoded)
+
+    body_parts = plain_chunks if plain_chunks else html_chunks
+    if attachment_text_chunks:
+        body_parts = list(body_parts) + ["\n--- ATTACHMENT ---\n" + "\n".join(attachment_text_chunks)]
+    body_text = "\n".join(chunk.strip() for chunk in body_parts if chunk and chunk.strip())
+
+    return RawEmail(
+        uid=uid,
+        message_id=message_id,
+        sender=sender,
+        subject=subject,
+        date=date_str,
+        body_text=body_text,
+        raw_bytes=raw_bytes,
+    )
+
+
+class ImapEmailMonitor:
+    """Polls an IMAP mailbox for unread vehicle intake emails."""
+
+    def __init__(self, config: WorkerConfig) -> None:
+        self.config = config
+
+    def _open_connection(self) -> imaplib.IMAP4:
+        if self.config.imap_use_ssl:
+            conn: imaplib.IMAP4 = imaplib.IMAP4_SSL(self.config.imap_host, self.config.imap_port)
+        else:
+            conn = imaplib.IMAP4(self.config.imap_host, self.config.imap_port)
+        conn.login(self.config.imap_user, self.config.imap_password)
+        status, _ = conn.select(self.config.imap_mailbox, readonly=self.config.dry_run)
+        if status != "OK":
+            conn.logout()
+            raise RpaError(f"Unable to select IMAP mailbox '{self.config.imap_mailbox}'")
+        return conn
+
+    def fetch_unread(self) -> List[RawEmail]:
+        conn = self._open_connection()
+        try:
+            status, data = conn.uid("search", None, "UNSEEN")
+            if status != "OK" or not data or not data[0]:
+                return []
+            uids = [u.decode("ascii") for u in data[0].split() if u]
+            results: List[RawEmail] = []
+            # Use BODY.PEEK[] so we control when messages are marked \Seen
+            for uid in uids:
+                fetch_status, msg_data = conn.uid("fetch", uid, "(BODY.PEEK[])")
+                if fetch_status != "OK" or not msg_data:
+                    continue
+                for item in msg_data:
+                    if isinstance(item, tuple) and len(item) >= 2 and isinstance(item[1], bytes):
+                        results.append(parse_raw_email_bytes(item[1], uid=uid))
+                        break
+            return results
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+            try:
+                conn.logout()
+            except Exception:
+                pass
+
+    def finalize_message(self, uid: str, target_folder: str = "") -> None:
+        if self.config.dry_run:
+            LOGGER.info("[DRY-RUN] Leaving IMAP UID %s UNSEEN (target_folder=%s)", uid, target_folder or "none")
+            return
+        if not self.config.imap_mark_seen_on_process and not target_folder:
+            return
+        conn = self._open_connection()
+        try:
+            if self.config.imap_mark_seen_on_process:
+                conn.uid("store", uid, "+FLAGS", r"(\Seen)")
+            if target_folder:
+                copy_status, _ = conn.uid("copy", uid, target_folder)
+                if copy_status == "OK":
+                    conn.uid("store", uid, "+FLAGS", r"(\Deleted)")
+                    conn.expunge()
+                else:
+                    LOGGER.warning("Could not copy UID %s to folder '%s'", uid, target_folder)
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+            try:
+                conn.logout()
+            except Exception:
+                pass
+
+
+class SmtpAlerter:
+    """Sends manual-review and PPSR WITHHOLD alert emails."""
+
+    def __init__(self, config: WorkerConfig) -> None:
+        self.config = config
+
+    def send_alert(self, subject: str, body: str) -> None:
+        full_subject = f"{ALERT_SUBJECT_PREFIX} {subject}"
+        if self.config.dry_run or not self.config.smtp_enabled:
+            LOGGER.warning(
+                "[DRY-RUN/SMTP-DISABLED] Alert email NOT sent.\n  To: %s\n  Subject: %s\n  Body:\n%s",
+                ", ".join(self.config.alert_email_to),
+                full_subject,
+                body,
+            )
+            return
+
+        if not self.config.alert_email_to:
+            LOGGER.warning("No ALERT_EMAIL_TO configured; skipping SMTP alert '%s'", full_subject)
+            return
+
+        msg = MIMEMultipart()
+        msg["From"] = self.config.smtp_from
+        msg["To"] = ", ".join(self.config.alert_email_to)
+        msg["Subject"] = full_subject
+        msg.attach(MIMEText(body, "plain", "utf-8"))
+
+        with smtplib.SMTP(self.config.smtp_host, self.config.smtp_port, timeout=30) as server:
+            if self.config.smtp_use_tls:
+                server.starttls()
+            if self.config.smtp_user and self.config.smtp_password:
+                server.login(self.config.smtp_user, self.config.smtp_password)
+            server.sendmail(self.config.smtp_from, self.config.alert_email_to, msg.as_string())
+        LOGGER.info("Sent alert email '%s' to %s", full_subject, ", ".join(self.config.alert_email_to))
+
+
+# ------------------------------------------------------------------------------
+# Vehicle Email Classification & Extraction (Regex + Optional LLM)
+# ------------------------------------------------------------------------------
+
+
+VEHICLE_KEYWORDS = (
+    "vin",
+    "chassis",
+    "rego",
+    "registration",
+    "pickup",
+    "pick up",
+    "vehicle purchase",
+    "vehicle intake",
+    "purchase price",
+    "dealer",
+    "stock no",
+    "mta",
+    "make",
+    "model",
+    "colour",
+    "color",
+    "odometer",
+)
+
+NON_VEHICLE_SUBJECT_PATTERNS = (
+    re.compile(r"^\s*\[CarsPlus RPA\]", re.IGNORECASE),
+    re.compile(r"\b(out of office|automatic reply|undeliverable|delivery status notification)\b", re.IGNORECASE),
+    re.compile(r"\b(unsubscribe|newsletter|password reset|security alert|meeting invite)\b", re.IGNORECASE),
+)
+
+KNOWN_STYLES = (
+    "Dual Cab",
+    "Single Cab",
+    "Extra Cab",
+    "Crew Cab",
+    "Cab Chassis",
+    "Hatchback",
+    "Hatch",
+    "Sedan",
+    "Wagon",
+    "SUV",
+    "Ute",
+    "Coupe",
+    "Convertible",
+    "Van",
+    "People Mover",
+    "Fastback",
+    "Liftback",
+    "Roadster",
+    "Bus",
+    "Truck",
+)
+
+KNOWN_MAKES = (
+    "Toyota",
+    "Ford",
+    "Mazda",
+    "Hyundai",
+    "Kia",
+    "Mitsubishi",
+    "Nissan",
+    "Subaru",
+    "Honda",
+    "Holden",
+    "Isuzu",
+    "Volkswagen",
+    "VW",
+    "Mercedes-Benz",
+    "Mercedes",
+    "BMW",
+    "Audi",
+    "Lexus",
+    "Suzuki",
+    "Jeep",
+    "Land Rover",
+    "Range Rover",
+    "Volvo",
+    "Porsche",
+    "MG",
+    "GWM",
+    "Haval",
+    "LDV",
+    "BYD",
+    "Tesla",
+    "Renault",
+    "Peugeot",
+    "Skoda",
+    "Ram",
+    "Chevrolet",
+    "Chrysler",
+    "Dodge",
+    "Mini",
+    "Jaguar",
+    "Alfa Romeo",
+    "Fiat",
+    "SsangYong",
+    "Chery",
+)
+
+
+def is_valid_vin(vin: str) -> bool:
+    if not vin:
+        return False
+    cleaned = re.sub(r"[\s\-]", "", vin).upper()
+    if len(cleaned) != 17:
+        return False
+    if not re.fullmatch(r"[A-HJ-NPR-Z0-9]{17}", cleaned):
+        return False
+    # Reject pure 17-digit numbers (e.g. phone/account/tracking numbers)
+    if cleaned.isdigit():
+        return False
+    return True
+
+
+def normalize_price(raw_price: str) -> str:
+    if not raw_price:
+        return ""
+    cleaned = re.sub(r"(?i)\b(?:aud|gst|inc\.?\s*gst|ex\.?\s*gst)\b", "", raw_price)
+    match = re.search(r"(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?", cleaned)
+    if not match:
+        return ""
+    whole = match.group(1).replace(",", "")
+    cents = (match.group(2) or "00").ljust(2, "0")[:2]
+    return f"{whole}.{cents}"
+
+
+def _extract_labeled_value(text: str, labels: Sequence[str]) -> str:
+    label_group = "|".join(labels)
+    pattern = re.compile(
+        rf"(?im)^[\s>*\-•]*?(?:{label_group})\s*(?:[:=\-]|is)\s*([^\r\n|]+)",
+    )
+    match = pattern.search(text)
+    if match:
+        val = match.group(1).strip().strip(".,;")
+        return val
+    # Inline pipe/table fallback e.g. "Rego: ABC123 | Year: 2021"
+    inline_pattern = re.compile(
+        rf"(?i)\b(?:{label_group})\s*[:=\-]\s*([^|\r\n;]+)",
+    )
+    match = inline_pattern.search(text)
+    if match:
+        return match.group(1).strip().strip(".,;")
+    return ""
+
+
+class VehicleEmailParser:
+    """Classifies emails and extracts structured vehicle intake details."""
+
+    def __init__(self, config: WorkerConfig) -> None:
+        self.config = config
+
+    def is_vehicle_email(self, raw_email: RawEmail) -> bool:
+        for pat in NON_VEHICLE_SUBJECT_PATTERNS:
+            if pat.search(raw_email.subject or ""):
+                return False
+
+        combined = f"{raw_email.subject}\n{raw_email.body_text}"
+        lower = combined.lower()
+
+        # Strong signal: valid 17-char VIN present
+        if self._extract_vin(combined):
+            return True
+
+        # Secondary signal: >= 3 distinct vehicle intake keywords (so missing-VIN vehicle
+        # emails are still caught and flagged for manual review instead of silently ignored!)
+        keyword_hits = sum(1 for kw in VEHICLE_KEYWORDS if re.search(rf"\b{re.escape(kw)}\b", lower))
+        if keyword_hits >= 3:
+            return True
+
+        # Explicit intake/pickup subject with at least 1 vehicle keyword
+        if re.search(r"\b(vehicle\s*(?:pickup|intake|purchase|booking)|car\s*purchase|stock\s*pickup)\b", raw_email.subject, re.IGNORECASE):
+            if keyword_hits >= 1:
+                return True
+
+        return False
+
+    def extract(self, raw_email: RawEmail) -> VehicleIntake:
+        regex_result = self._extract_regex(raw_email)
+
+        if self.config.llm_enabled and self.config.llm_api_key:
+            try:
+                llm_result = self._extract_llm(raw_email)
+                merged = self._merge_results(primary=llm_result, fallback=regex_result)
+                self._resolve_vendor_map(merged)
+                return merged
+            except Exception as exc:
+                LOGGER.warning("LLM extraction failed (%s); using regex result.", exc)
+
+        self._resolve_vendor_map(regex_result)
+        return regex_result
+
+    def _extract_vin(self, text: str) -> str:
+        # 1. Prefer explicitly labeled VIN / Chassis
+        for match in VIN_LABELED_RE.finditer(text):
+            candidate = re.sub(r"[\s\-]", "", match.group(1)).upper()[:17]
+            if is_valid_vin(candidate):
+                return candidate
+        # 2. Fallback: standalone 17-char ISO 3779 token containing both letters and digits
+        for match in VIN_STRICT_RE.finditer(text):
+            candidate = match.group(1).upper()
+            if is_valid_vin(candidate) and any(c.isdigit() for c in candidate) and any(c.isalpha() for c in candidate):
+                return candidate
+        return ""
+
+    def _extract_regex(self, raw_email: RawEmail) -> VehicleIntake:
+        combined = f"{raw_email.subject}\n{raw_email.body_text}"
+
+        vin = self._extract_vin(combined)
+        account_key = _extract_labeled_value(
+            combined,
+            [r"Account\s*Key", r"Account\s*(?:No|Number|Code)", r"Dealer\s*(?:Key|Code)", r"Acct\s*Key", r"AccountKey"],
+        )
+        # Clean account key to first token if trailing notes exist
+        if account_key:
+            account_key = re.split(r"\s{2,}|\(|/", account_key)[0].strip().upper()
+
+        vendor_name = _extract_labeled_value(
+            combined,
+            [
+                r"Vendor\s*/\s*Dealer(?:\s*Name)?",
+                r"Vendor(?:\s*Name)?",
+                r"Dealer(?:\s*Name|ship)?",
+                r"Seller(?:\s*Name)?",
+                r"Supplier(?:\s*Name)?",
+                r"Company(?:\s*Name)?",
+                r"Purchased\s*From",
+            ],
+        )
+        if not vendor_name and raw_email.sender:
+            display_name, _ = email.utils.parseaddr(raw_email.sender)
+            if display_name and "@" not in display_name and len(display_name) >= 3:
+                vendor_name = display_name.strip().strip('"')
+
+        rego = _extract_labeled_value(
+            combined,
+            [r"Rego", r"Registration(?:\s*(?:No|Number))?", r"Reg\s*(?:No|Number|#)", r"Plate(?:\s*No)?"],
+        )
+        if rego:
+            rego = re.split(r"\s{2,}|\(|,", rego)[0].strip().upper()
+
+        year_raw = _extract_labeled_value(combined, [r"Build\s*Year", r"Model\s*Year", r"Year", r"MY"])
+        year = ""
+        current_max_year = datetime.now().year + 2
+        if year_raw:
+            ym = re.search(r"\b(19[5-9]\d|20[0-4]\d)\b", year_raw)
+            if ym and int(ym.group(1)) <= current_max_year:
+                year = ym.group(1)
+
+        make = _extract_labeled_value(combined, [r"Make", r"Manufacturer", r"Brand"])
+        model = _extract_labeled_value(combined, [r"Model", r"Series"])
+        style = _extract_labeled_value(combined, [r"Body\s*Style", r"Style", r"Body\s*Type", r"Body"])
+        colour = _extract_labeled_value(combined, [r"Colour", r"Color", r"Exterior\s*Colou?r"])
+
+        price_raw = _extract_labeled_value(
+            combined,
+            [
+                r"Purchase\s*Price",
+                r"Agreed\s*Price",
+                r"Buy\s*Price",
+                r"Price(?:\s*\(Inc\.?\s*GST\))?",
+                r"Cost",
+                r"Amount",
+                r"Total",
+            ],
+        )
+        price = normalize_price(price_raw)
+        if not price:
+            dollar_match = re.search(r"\$\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d{4,6}(?:\.\d{1,2})?)", combined)
+            if dollar_match:
+                price = normalize_price(dollar_match.group(1))
+
+        # Parse combined vehicle summary line if Make/Model/Year/Style were not separately labeled
+        vehicle_line = _extract_labeled_value(combined, [r"Vehicle(?:\s*Details)?", r"Car", r"Description"])
+        summary_source = vehicle_line or raw_email.subject
+        if summary_source:
+            if not year:
+                ym = re.search(r"\b(19[5-9]\d|20[0-4]\d)\b", summary_source)
+                if ym and int(ym.group(1)) <= current_max_year:
+                    year = ym.group(1)
+            if not make:
+                for known_make in KNOWN_MAKES:
+                    mk_match = re.search(rf"\b{re.escape(known_make)}\b", summary_source, re.IGNORECASE)
+                    if mk_match:
+                        make = known_make
+                        if not model:
+                            after = summary_source[mk_match.end() :].strip()
+                            # Grab up to 2 tokens after make that aren't style/colour/VIN
+                            tokens = re.findall(r"[A-Za-z0-9\-]+", after)
+                            model_tokens: List[str] = []
+                            for tok in tokens[:3]:
+                                if is_valid_vin(tok) or tok.lower() in {"white", "black", "silver", "grey", "gray", "red", "blue"}:
+                                    break
+                                if any(tok.lower() == s.lower() for s in KNOWN_STYLES):
+                                    break
+                                model_tokens.append(tok)
+                            if model_tokens:
+                                model = " ".join(model_tokens[:2])
+                        break
+            if not style:
+                for known_style in KNOWN_STYLES:
+                    if re.search(rf"\b{re.escape(known_style)}\b", combined, re.IGNORECASE):
+                        style = known_style
+                        break
+
+        return VehicleIntake(
+            vendor_name=vendor_name,
+            account_key=account_key,
+            vin=vin,
+            rego=rego,
+            year=year,
+            make=make,
+            model=model,
+            style=style,
+            colour=colour,
+            price=price,
+            extraction_source="regex",
+        )
+
+    def _extract_llm(self, raw_email: RawEmail) -> VehicleIntake:
+        prompt = (
+            "Extract vehicle intake fields from this email and return ONLY valid JSON with keys: "
+            "vendor_name, account_key, vin, rego, year, make, model, style, colour, price. "
+            "Use empty string '' for missing fields. Price must be numeric (e.g. '24500.00'). "
+            "VIN must be 17 alphanumeric characters if present.\n\n"
+            f"From: {raw_email.sender}\n"
+            f"Subject: {raw_email.subject}\n"
+            f"Body:\n{raw_email.body_text[:6000]}"
+        )
+        payload = json.dumps(
+            {
+                "model": self.config.llm_model,
+                "temperature": 0,
+                "response_format": {"type": "json_object"},
+                "messages": [
+                    {"role": "system", "content": "You extract structured Australian automotive intake data as strict JSON."},
+                    {"role": "user", "content": prompt},
+                ],
+            }
+        ).encode("utf-8")
+
+        req = urllib.request.Request(
+            f"{self.config.llm_api_base_url}/chat/completions",
+            data=payload,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {self.config.llm_api_key}",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=self.config.llm_timeout_seconds) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+
+        content = body["choices"][0]["message"]["content"]
+        parsed = json.loads(content)
+        vin_candidate = re.sub(r"[\s\-]", "", str(parsed.get("vin") or "")).upper()
+        return VehicleIntake(
+            vendor_name=str(parsed.get("vendor_name") or "").strip(),
+            account_key=str(parsed.get("account_key") or "").strip().upper(),
+            vin=vin_candidate if is_valid_vin(vin_candidate) else "",
+            rego=str(parsed.get("rego") or "").strip().upper(),
+            year=str(parsed.get("year") or "").strip(),
+            make=str(parsed.get("make") or "").strip(),
+            model=str(parsed.get("model") or "").strip(),
+            style=str(parsed.get("style") or "").strip(),
+            colour=str(parsed.get("colour") or "").strip(),
+            price=normalize_price(str(parsed.get("price") or "")),
+            extraction_source="llm+regex",
+        )
+
+    def _merge_results(self, primary: VehicleIntake, fallback: VehicleIntake) -> VehicleIntake:
+        return VehicleIntake(
+            vendor_name=primary.vendor_name or fallback.vendor_name,
+            account_key=primary.account_key or fallback.account_key,
+            vin=primary.vin if is_valid_vin(primary.vin) else fallback.vin,
+            rego=primary.rego or fallback.rego,
+            year=primary.year or fallback.year,
+            make=primary.make or fallback.make,
+            model=primary.model or fallback.model,
+            style=primary.style or fallback.style,
+            colour=primary.colour or fallback.colour,
+            price=primary.price or fallback.price,
+            extraction_source="llm+regex",
+        )
+
+    def _resolve_vendor_map(self, intake: VehicleIntake) -> None:
+        if intake.account_key or not intake.vendor_name or not self.config.vendor_map:
+            return
+        norm_vendor = _normalize_key(intake.vendor_name)
+        if norm_vendor in self.config.vendor_map:
+            intake.account_key = self.config.vendor_map[norm_vendor]
+            return
+        # Substring match fallback if unambiguous
+        matches = [
+            acct for name_key, acct in self.config.vendor_map.items() if name_key and (name_key in norm_vendor or norm_vendor in name_key)
+        ]
+        if len(set(matches)) == 1:
+            intake.account_key = matches[0]
+
+
+# ------------------------------------------------------------------------------
+# CarsPlus v3.43.1 Desktop Driver (pywinauto Win32 backend)
+# ------------------------------------------------------------------------------
+
+
+def _escape_send_keys(text: str) -> str:
+    """Escape pywinauto send_keys metacharacters so literal text is typed safely."""
+    specials = {
+        "{": "{{}",
+        "}": "{}}",
+        "+": "{+}",
+        "^": "{^}",
+        "%": "{%}",
+        "~": "{~}",
+        "(": "{(}",
+        ")": "{)}",
+    }
+    return "".join(specials.get(ch, ch) for ch in text)
+
+
+class CarsPlusDriver:
+    """Automates CarsPlus v3.43.1 desktop UI using pywinauto (backend='win32')."""
+
+    def __init__(self, config: WorkerConfig) -> None:
+        self.config = config
+        self._app: Any = None
+        self._main_win: Any = None
+
+    def _import_pywinauto(self) -> Tuple[Any, Any]:
+        if sys.platform != "win32":
+            raise UiAutomationError(
+                "CarsPlus live UI automation requires Windows (pywinauto backend='win32'). "
+                "Use DRY_RUN=true / --dry-run on non-Windows hosts."
+            )
+        try:
+            from pywinauto import Application, Desktop  # type: ignore[import-not-found]
+        except ImportError as exc:
+            raise UiAutomationError(
+                "pywinauto is not installed. Run: pip install -r requirements.txt"
+            ) from exc
+        return Application, Desktop
+
+    def _pause(self, multiplier: float = 1.0) -> None:
+        time.sleep(self.config.ui_action_delay_seconds * multiplier)
+
+    def _retry(self, label: str, fn: Callable[[], Any]) -> Any:
+        last_exc: Optional[Exception] = None
+        for attempt in range(1, self.config.ui_retry_attempts + 1):
+            try:
+                return fn()
+            except Exception as exc:
+                last_exc = exc
+                LOGGER.warning("UI step '%s' failed (attempt %d/%d): %s", label, attempt, self.config.ui_retry_attempts, exc)
+                self._pause(2.0)
+        self._capture_debug_artifacts(label)
+        raise UiAutomationError(f"UI step '{label}' failed after {self.config.ui_retry_attempts} attempts: {last_exc}") from last_exc
+
+    def _capture_debug_artifacts(self, context_label: str) -> None:
+        if self.config.dry_run:
+            return
+        err_dir = self.config.log_dir / "errors"
+        err_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        safe_label = re.sub(r"[^A-Za-z0-9_\-]+", "_", context_label)[:40]
+        try:
+            if self._main_win is not None:
+                dump_path = err_dir / f"{stamp}_{safe_label}_controls.txt"
+                self._main_win.print_control_identifiers(filename=str(dump_path))
+                LOGGER.info("Saved UI control dump to %s", dump_path)
+        except Exception as exc:
+            LOGGER.debug("Unable to dump control identifiers: %s", exc)
+        try:
+            from PIL import ImageGrab  # type: ignore[import-not-found]
+
+            img_path = err_dir / f"{stamp}_{safe_label}.png"
+            ImageGrab.grab().save(str(img_path))
+            LOGGER.info("Saved failure screenshot to %s", img_path)
+        except Exception as exc:
+            LOGGER.debug("Unable to capture failure screenshot: %s", exc)
+
+    def connect(self) -> None:
+        if self.config.dry_run:
+            LOGGER.info("[DRY-RUN] Would connect to CarsPlus window matching /%s/ (backend='win32')", self.config.carsplus_window_title_re)
+            return
+
+        Application, _ = self._import_pywinauto()
+
+        def _do_connect() -> None:
+            self._app = Application(backend="win32").connect(
+                title_re=self.config.carsplus_window_title_re,
+                timeout=self.config.ui_timeout_seconds,
+            )
+            self._main_win = self._app.window(title_re=self.config.carsplus_window_title_re)
+            self._main_win.wait("exists visible ready", timeout=self.config.ui_timeout_seconds)
+            self._main_win.set_focus()
+            self._pause()
+
+        self._retry("connect_carsplus", _do_connect)
+        LOGGER.info("Connected to CarsPlus window: %s", self._main_win.window_text())
+
+    def _wait_window(self, selector_key: str, timeout: Optional[float] = None) -> Any:
+        _, Desktop = self._import_pywinauto()
+        spec = self.config.ui_selectors[selector_key]
+        wait_sec = timeout or self.config.ui_timeout_seconds
+        deadline = time.monotonic() + wait_sec
+        last_err: Optional[Exception] = None
+
+        while time.monotonic() < deadline:
+            for root in (self._app, Desktop(backend="win32")):
+                if root is None:
+                    continue
+                try:
+                    win = root.window(**spec)
+                    if win.exists(timeout=0.5) and win.is_visible():
+                        win.wait("ready", timeout=2.0)
+                        win.set_focus()
+                        self._pause(0.5)
+                        return win
+                except Exception as exc:
+                    last_err = exc
+            time.sleep(0.35)
+        raise UiAutomationError(f"Timed out waiting for window '{selector_key}' ({spec}): {last_err}")
+
+    def _find_control(self, parent: Any, control_key: str, timeout: Optional[float] = None) -> Any:
+        spec = self.config.ui_selectors["controls"][control_key]
+        wait_sec = timeout or self.config.ui_timeout_seconds
+        ctrl = parent.child_window(**spec)
+        ctrl.wait("exists visible enabled ready", timeout=wait_sec)
+        return ctrl
+
+    def _menu_or_hotkey(self, menu_path: str, hotkey: Optional[str] = None) -> None:
+        self._main_win.set_focus()
+        self._pause(0.5)
+        try:
+            self._main_win.menu_select(menu_path)
+            self._pause()
+            return
+        except Exception as menu_exc:
+            if hotkey:
+                LOGGER.debug("menu_select('%s') failed (%s); trying hotkey '%s'", menu_path, menu_exc, hotkey)
+                self._main_win.set_focus()
+                self._main_win.type_keys(hotkey, with_spaces=False)
+                self._pause()
+                return
+            raise
+
+    def _set_combo(self, parent: Any, control_key: str, value: str) -> None:
+        ctrl = self._find_control(parent, control_key)
+        try:
+            ctrl.select(value)
+        except Exception:
+            ctrl.set_focus()
+            self._pause(0.3)
+            ctrl.type_keys("^a{BACKSPACE}" + _escape_send_keys(value) + "{ENTER}", with_spaces=True)
+        self._pause(0.5)
+
+    def _set_edit(self, parent: Any, control_key: str, value: str, press_tab: bool = True) -> None:
+        ctrl = self._find_control(parent, control_key)
+        try:
+            ctrl.set_edit_text(value)
+        except Exception:
+            ctrl.set_focus()
+            ctrl.type_keys("^a{BACKSPACE}" + _escape_send_keys(value), with_spaces=True)
+        if press_tab:
+            ctrl.type_keys("{TAB}")
+        self._pause(0.5)
+
+    def _read_control_text(self, parent: Any, control_key: str) -> str:
+        ctrl = self._find_control(parent, control_key, timeout=5.0)
+        text = ""
+        try:
+            text = ctrl.window_text()
+        except Exception:
+            pass
+        if not text:
+            try:
+                text = " ".join(ctrl.texts())
+            except Exception:
+                pass
+        return (text or "").strip()
+
+    def _read_window_all_text(self, win: Any) -> str:
+        chunks: List[str] = []
+        try:
+            chunks.append(win.window_text())
+        except Exception:
+            pass
+        try:
+            for child in win.descendants():
+                try:
+                    t = child.window_text()
+                    if t:
+                        chunks.append(t)
+                except Exception:
+                    continue
+        except Exception:
+            pass
+        return "\n".join(chunks)
+
+    def inspect_ui(self, output_path: Path) -> Path:
+        """Utility command to dump CarsPlus Win32 control identifiers on Windows."""
+        Application, Desktop = self._import_pywinauto()
+        app = Application(backend="win32").connect(
+            title_re=self.config.carsplus_window_title_re,
+            timeout=self.config.ui_timeout_seconds,
+        )
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        lines: List[str] = []
+        for idx, win in enumerate(app.windows()):
+            lines.append(f"=== Window #{idx}: {win.window_text()!r} (class={win.class_name()!r}) ===")
+            sub_path = output_path.with_name(f"{output_path.stem}_win{idx}.txt")
+            win.print_control_identifiers(filename=str(sub_path))
+            lines.append(sub_path.read_text(encoding="utf-8", errors="replace"))
+        output_path.write_text("\n\n".join(lines), encoding="utf-8")
+        return output_path
+
+    # ------------------------------------------------------------------
+    # Step 1 — Book Vehicle into CarsPlus (Pickups)
+    # ------------------------------------------------------------------
+
+    def book_pickup(self, vehicle: VehicleIntake) -> BookingResult:
+        if self.config.dry_run:
+            fake_mta = f"DRY-MTA-{vehicle.vin[-6:]}"
+            acct = vehicle.account_key or f"LOOKUP({vehicle.vendor_name})"
+            LOGGER.info(
+                "[DRY-RUN][Step 1] Daily Jobs > Pickup > Pickups (Ctrl+U): "
+                "AccountType=%s, Division=%s, Category=%s, Purch./Cons.=%s, AccountKey=%s",
+                self.config.pickup_account_type,
+                self.config.pickup_division,
+                self.config.pickup_category,
+                self.config.pickup_purch_cons,
+                acct,
+            )
+            LOGGER.info(
+                "[DRY-RUN][Step 1] Vehicle Details row 1 -> Rego=%s | Year=%s | Make=%s | Model=%s | Style=%s | Colour=%s | Price=%s | VIN=%s",
+                vehicle.rego,
+                vehicle.year,
+                vehicle.make,
+                vehicle.model,
+                vehicle.style,
+                vehicle.colour,
+                vehicle.price,
+                vehicle.vin,
+            )
+            LOGGER.info("[DRY-RUN][Step 1] Would click OK and capture generated MTA No -> %s", fake_mta)
+            return BookingResult(mta_no=fake_mta, account_key=acct, raw_confirmation="DRY-RUN")
+
+        self.connect()
+        self._retry("open_pickups", lambda: self._menu_or_hotkey("Daily Jobs->Pickup->Pickups", hotkey="^u"))
+        pickups_win = self._wait_window("pickups_window")
+
+        # Populate header dropdowns
+        self._set_combo(pickups_win, "account_type", self.config.pickup_account_type)
+        self._set_combo(pickups_win, "division", self.config.pickup_division)
+        self._set_combo(pickups_win, "category", self.config.pickup_category)
+        self._set_combo(pickups_win, "purch_cons", self.config.pickup_purch_cons)
+
+        # Enter matched Account Key OR search by Dealer Name
+        resolved_account_key = vehicle.account_key
+        if resolved_account_key:
+            self._set_edit(pickups_win, "account_key", resolved_account_key, press_tab=True)
+        else:
+            resolved_account_key = self._search_dealer_by_name(pickups_win, vehicle.vendor_name)
+
+        # Switch to Vehicle Details tab
+        tab_ctrl = self._find_control(pickups_win, "tab_control")
+        try:
+            tab_ctrl.select("Vehicle Details")
+        except Exception:
+            # Fallback: click tab by text or index 1
+            tab_ctrl.select(1)
+        self._pause()
+
+        # Populate first grid row in exact configured column order
+        grid = self._find_control(pickups_win, "vehicle_grid")
+        grid.set_focus()
+        rect = grid.rectangle()
+        # Click inside first data row (below column header)
+        grid.click_input(coords=(min(60, max(10, rect.width() // 8)), min(40, max(24, rect.height() // 6))))
+        self._pause(0.5)
+
+        field_values = {
+            "Rego": vehicle.rego,
+            "Year": vehicle.year,
+            "Make": vehicle.make,
+            "Model": vehicle.model,
+            "Style": vehicle.style,
+            "Colour": vehicle.colour,
+            "Price": vehicle.price,
+            "VIN": vehicle.vin,
+        }
+        for idx, col_name in enumerate(self.config.pickup_grid_columns):
+            val = field_values.get(col_name, "")
+            if val:
+                grid.type_keys(_escape_send_keys(val), with_spaces=True)
+                self._pause(0.35)
+            if idx < len(self.config.pickup_grid_columns) - 1:
+                grid.type_keys("{TAB}")
+                self._pause(0.25)
+
+        # Capture MTA No if already visible before OK
+        pre_ok_mta = ""
+        try:
+            pre_ok_mta = self._read_control_text(pickups_win, "mta_no_field")
+        except Exception:
+            pass
+
+        # Click OK to save
+        ok_btn = self._find_control(pickups_win, "ok_btn")
+        ok_btn.click_input()
+        self._pause(2.0)
+
+        mta_no, raw_msg = self._capture_mta_after_save(pre_ok_mta, pickups_win)
+        LOGGER.info("Booked vehicle VIN=%s in CarsPlus -> MTA No=%s (AccountKey=%s)", vehicle.vin, mta_no, resolved_account_key)
+        return BookingResult(mta_no=mta_no, account_key=resolved_account_key, raw_confirmation=raw_msg)
+
+    def _search_dealer_by_name(self, pickups_win: Any, vendor_name: str) -> str:
+        if not vendor_name:
+            raise DealerNotFoundError("Cannot search CarsPlus dealer: vendor_name is empty.")
+        LOGGER.info("Account Key not provided; searching CarsPlus Search -> Find By: Dealers by Name for '%s'", vendor_name)
+        try:
+            self._find_control(pickups_win, "account_search_btn", timeout=5.0).click_input()
+        except Exception:
+            # Classic CarsPlus lookup shortcut fallback
+            self._find_control(pickups_win, "account_key").set_focus()
+            pickups_win.type_keys("{F2}")
+        self._pause()
+
+        search_win = self._wait_window("search_window")
+        self._set_combo(search_win, "search_find_by", "Dealers by Name")
+        self._set_edit(search_win, "search_text", vendor_name, press_tab=False)
+
+        try:
+            self._find_control(search_win, "search_go_btn", timeout=4.0).click_input()
+        except Exception:
+            search_win.type_keys("{ENTER}")
+        self._pause(1.5)
+
+        results_text = self._read_window_all_text(search_win)
+        if _normalize_key(vendor_name.split()[0]) not in _normalize_key(results_text):
+            try:
+                self._find_control(search_win, "cancel_btn", timeout=3.0).click_input()
+            except Exception:
+                search_win.type_keys("{ESC}")
+            raise DealerNotFoundError(f"Dealer '{vendor_name}' not found in CarsPlus 'Dealers by Name' search.")
+
+        # Select first result row and confirm
+        try:
+            results_ctrl = self._find_control(search_win, "search_results_list", timeout=4.0)
+            results_ctrl.set_focus()
+            results_ctrl.type_keys("{ENTER}")
+        except Exception:
+            pass
+        self._pause(0.5)
+        try:
+            if search_win.exists(timeout=1.0):
+                self._find_control(search_win, "ok_btn", timeout=3.0).click_input()
+        except Exception:
+            pass
+        self._pause()
+
+        account_key = self._read_control_text(pickups_win, "account_key")
+        if not account_key:
+            raise DealerNotFoundError(f"CarsPlus dealer search completed for '{vendor_name}' but Account Key remained empty.")
+        return account_key
+
+    def _capture_mta_after_save(self, pre_ok_mta: str, pickups_win: Any) -> Tuple[str, str]:
+        _, Desktop = self._import_pywinauto()
+        mta_patterns = [
+            re.compile(r"(?:MTA|Stock)\s*(?:No|Number|#)?\s*[:=\-#]?\s*([A-Z0-9\-]{3,16})", re.IGNORECASE),
+            re.compile(r"\b(\d{5,9})\b"),
+        ]
+        # Check for confirmation dialog popup first
+        deadline = time.monotonic() + 8.0
+        while time.monotonic() < deadline:
+            try:
+                dlg = self._app.top_window()
+                dlg_text = self._read_window_all_text(dlg)
+                if dlg != self._main_win and dlg != pickups_win and dlg_text:
+                    for pat in mta_patterns:
+                        m = pat.search(dlg_text)
+                        if m:
+                            mta = m.group(1).strip()
+                            try:
+                                self._find_control(dlg, "ok_btn", timeout=2.0).click_input()
+                            except Exception:
+                                dlg.type_keys("{ENTER}")
+                            return mta, dlg_text
+            except Exception:
+                pass
+            time.sleep(0.4)
+
+        if pre_ok_mta:
+            return pre_ok_mta, "captured_pre_ok"
+
+        # Fallback: inspect Pickups window if still open
+        try:
+            if pickups_win.exists(timeout=1.0):
+                post_mta = self._read_control_text(pickups_win, "mta_no_field")
+                if post_mta:
+                    return post_mta, "captured_post_ok"
+        except Exception:
+            pass
+
+        return "", "mta_not_detected"
+
+    # ------------------------------------------------------------------
+    # Step 2a — Create PPSR Batch in CarsPlus
+    # ------------------------------------------------------------------
+
+    def create_ppsr_batch(self, vehicle: VehicleIntake, mta_no: str) -> str:
+        if self.config.dry_run:
+            fake_batch = "999001"
+            LOGGER.info(
+                "[DRY-RUN][Step 2a] Daily Jobs > PPSR - WOVR > New PPSR Batch: "
+                "Batch Type=ITEMS RECEIVED -> Get Batch -> verify VIN=%s (MTA=%s) Status=NOT CHECKED -> OK (BatchNo=%s)",
+                vehicle.vin,
+                mta_no,
+                fake_batch,
+            )
+            return fake_batch
+
+        self.connect()
+        self._retry("open_new_ppsr_batch", lambda: self._menu_or_hotkey("Daily Jobs->PPSR - WOVR->New PPSR Batch"))
+        batch_win = self._wait_window("ppsr_create_batch_window")
+
+        self._set_combo(batch_win, "batch_type", "ITEMS RECEIVED")
+        self._find_control(batch_win, "get_batch_btn").click_input()
+        self._pause(2.5)
+
+        # Verify target VIN / MTA No appears with Status NOT CHECKED
+        batch_text = self._read_window_all_text(batch_win)
+        upper_text = batch_text.upper()
+        vin_present = vehicle.vin.upper() in upper_text or (bool(mta_no) and mta_no.upper() in upper_text)
+        not_checked_present = "NOT CHECKED" in upper_text
+        if not vin_present:
+            LOGGER.warning(
+                "Could not verify VIN=%s / MTA=%s text directly from Win32 grid (owner-drawn Delphi grid possible). "
+                "Proceeding with caution after Get Batch.",
+                vehicle.vin,
+                mta_no,
+            )
+        elif not not_checked_present:
+            raise UiAutomationError(
+                f"Vehicle VIN={vehicle.vin} appeared in New PPSR Batch but status 'NOT CHECKED' was not confirmed."
+            )
+
+        batch_no = ""
+        try:
+            batch_no = self._read_control_text(batch_win, "batch_no_field")
+        except Exception:
+            m = re.search(r"Batch\s*(?:No|Num|Number|#)?\s*[:=\-]?\s*(\d+)", batch_text, re.IGNORECASE)
+            if m:
+                batch_no = m.group(1)
+
+        # Click OK — CarsPlus will create the batch and launch the local browser to PPSR-Batch.aspx?BatchNum=<BatchNo>
+        self._find_control(batch_win, "ok_btn").click_input()
+        self._pause(3.0)
+
+        if not batch_no:
+            # Check confirmation popup or updated main window text for BatchNum
+            try:
+                top_text = self._read_window_all_text(self._app.top_window())
+                m = re.search(r"Batch(?:Num|\s*No|\s*Number)?\s*[:=\-]?\s*(\d+)", top_text, re.IGNORECASE)
+                if m:
+                    batch_no = m.group(1)
+            except Exception:
+                pass
+
+        LOGGER.info("Created CarsPlus PPSR batch -> BatchNo=%s for VIN=%s", batch_no or "<from-browser>", vehicle.vin)
+        return batch_no
+
+    # ------------------------------------------------------------------
+    # Step 2c — Sync PPSR/REVS Reply back to CarsPlus
+    # ------------------------------------------------------------------
+
+    def sync_ppsr_reply(self, batch_no: str, vehicle: VehicleIntake, mta_no: str) -> bool:
+        if self.config.dry_run:
+            LOGGER.info(
+                "[DRY-RUN][Step 2c] Daily Jobs > PPSR - WOVR > Process REVS Reply / PPSR - Batch Details: "
+                "Would sync CLEARED status for BatchNo=%s (VIN=%s, MTA=%s)",
+                batch_no,
+                vehicle.vin,
+                mta_no,
+            )
+            return True
+
+        self.connect()
+        try:
+            self._menu_or_hotkey("Daily Jobs->PPSR - WOVR->Process REVS Reply")
+        except Exception:
+            LOGGER.info("Falling back to 'Daily Jobs->PPSR - WOVR->PPSR - Batch Details'")
+            self._menu_or_hotkey("Daily Jobs->PPSR - WOVR->PPSR - Batch Details")
+
+        reply_win = self._wait_window("ppsr_reply_window")
+        if batch_no:
+            try:
+                self._set_edit(reply_win, "batch_no_field", batch_no, press_tab=True)
+            except Exception:
+                LOGGER.debug("No editable BatchNo field on Process REVS Reply dialog; continuing.")
+
+        self._find_control(reply_win, "process_reply_btn").click_input()
+        self._pause(2.5)
+
+        # Dismiss any completion prompt
+        try:
+            top = self._app.top_window()
+            if top != self._main_win:
+                self._find_control(top, "ok_btn", timeout=3.0).click_input()
+        except Exception:
+            pass
+
+        LOGGER.info("Synced PPSR/REVS reply back to CarsPlus for BatchNo=%s (VIN=%s)", batch_no, vehicle.vin)
+        return True
+
+    # ------------------------------------------------------------------
+    # Step 3 — Update Payment Status to OK TO PAY
+    # ------------------------------------------------------------------
+
+    def alter_payment_status_to_ok(self, vehicle: VehicleIntake, mta_no: str) -> PaymentCheckStatus:
+        if self.config.dry_run:
+            LOGGER.info(
+                "[DRY-RUN][Step 3] Daily Jobs > Payments > Alter Payment Status: "
+                "Search MTA=%s (fallback Rego=%s) -> verify Tax Invoice=YES, Stat Dec=YES, Dispute=NO, PPSR=CLEARED "
+                "-> click Update -> confirm WITHHOLD -> OK TO PAY -> click OK",
+                mta_no,
+                vehicle.rego,
+            )
+            return PaymentCheckStatus(
+                tax_invoice_received="YES",
+                stat_dec_received="YES",
+                dispute="NO",
+                ppsr_status="CLEARED",
+                payment_status="OK TO PAY",
+            )
+
+        self.connect()
+        self._retry("open_alter_payment", lambda: self._menu_or_hotkey("Daily Jobs->Payments->Alter Payment Status"))
+        search_win = self._wait_window("alter_payment_search_window")
+
+        if mta_no:
+            self._set_edit(search_win, "payment_mta_search", mta_no, press_tab=False)
+        elif vehicle.rego:
+            self._set_edit(search_win, "payment_rego_search", vehicle.rego, press_tab=False)
+        else:
+            raise UiAutomationError("Neither MTA Number nor Registration Number is available to open Alter Payment Status.")
+
+        try:
+            self._find_control(search_win, "ok_btn", timeout=4.0).click_input()
+        except Exception:
+            search_win.type_keys("{ENTER}")
+        self._pause(1.5)
+
+        change_win = self._wait_window("alter_payment_change_window")
+
+        status = PaymentCheckStatus(
+            tax_invoice_received=self._read_control_text(change_win, "tax_invoice_status"),
+            stat_dec_received=self._read_control_text(change_win, "stat_dec_status"),
+            dispute=self._read_control_text(change_win, "dispute_status"),
+            ppsr_status=self._read_control_text(change_win, "ppsr_status_field"),
+            payment_status=self._read_control_text(change_win, "payment_status_field"),
+        )
+        LOGGER.info("Observed Alter Payment Status - Change panel: %s", asdict(status))
+
+        if not status.is_compliant:
+            LOGGER.warning(
+                "Compliance checks FAILED for MTA=%s / VIN=%s: %s. Leaving Payment Status as '%s'.",
+                mta_no,
+                vehicle.vin,
+                "; ".join(status.compliance_failures()),
+                status.payment_status,
+            )
+            try:
+                self._find_control(change_win, "cancel_btn", timeout=4.0).click_input()
+            except Exception:
+                change_win.type_keys("{ESC}")
+            return status
+
+        # All compliance checks passed -> click Update
+        self._find_control(change_win, "update_btn").click_input()
+        self._pause(1.5)
+
+        # Poll until Payment Status changes from WITHHOLD to OK TO PAY
+        deadline = time.monotonic() + self.config.ui_timeout_seconds
+        updated_payment_status = status.payment_status
+        while time.monotonic() < deadline:
+            updated_payment_status = self._read_control_text(change_win, "payment_status_field")
+            if updated_payment_status.strip().upper() == "OK TO PAY":
+                break
+            time.sleep(0.5)
+
+        status.payment_status = updated_payment_status
+        if updated_payment_status.strip().upper() != "OK TO PAY":
+            try:
+                self._find_control(change_win, "cancel_btn", timeout=3.0).click_input()
+            except Exception:
+                pass
+            raise UiAutomationError(
+                f"Clicked Update on Alter Payment Status - Change for MTA={mta_no}, "
+                f"but Payment Status remained '{updated_payment_status}' instead of 'OK TO PAY'."
+            )
+
+        self._find_control(change_win, "ok_btn").click_input()
+        self._pause(1.5)
+        LOGGER.info("Updated Payment Status to OK TO PAY for MTA=%s / VIN=%s", mta_no, vehicle.vin)
+        return status
+
+
+# ------------------------------------------------------------------------------
+# Step 2b — Internal CarsPlus PPSR-B2G Web Portal Driver (Playwright)
+# ------------------------------------------------------------------------------
+
+
+class PpsrPortalDriver:
+    """Automates http://192.168.199.12/PPSR/ via Playwright."""
+
+    def __init__(self, config: WorkerConfig) -> None:
+        self.config = config
+
+    def build_batch_url(self, batch_no: str) -> str:
+        return f"{self.config.ppsr_base_url}/PPSR-Batch.aspx?BatchNum={urllib.parse.quote(str(batch_no))}"
+
+    def submit_and_verify_batch(self, batch_no: str, vin: str) -> PpsrResult:
+        target_vin = vin.strip().upper()
+        batch_url = self.build_batch_url(batch_no) if batch_no else f"{self.config.ppsr_base_url}/PPSR-Batch.aspx"
+
+        if self.config.dry_run:
+            result_url = f"{self.config.ppsr_base_url}/PPSRBatchResult.aspx?BatchNum={batch_no}"
+            LOGGER.info(
+                "[DRY-RUN][Step 2b] Playwright would open/attach to %s, tick 'Send' for VIN=%s, "
+                "click 'Send Batch', wait for %s, and verify PPSR Status==CLEARED & WOVR Status==CLEAR",
+                batch_url,
+                target_vin,
+                result_url,
+            )
+            return PpsrResult(
+                batch_no=batch_no,
+                vin=target_vin,
+                ppsr_status="CLEARED",
+                wovr_status="CLEAR",
+                result_url=result_url,
+                evidence_path=None,
+            )
+
+        try:
+            from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+            from playwright.sync_api import sync_playwright
+        except ImportError as exc:
+            raise PpsrPortalError(
+                "Playwright is not installed. Run: pip install playwright && playwright install chromium"
+            ) from exc
+
+        self.config.ppsr_evidence_dir.mkdir(parents=True, exist_ok=True)
+        nav_timeout_ms = int(self.config.playwright_timeout_seconds * 1000)
+        result_timeout_ms = int(self.config.ppsr_result_timeout_seconds * 1000)
+
+        with sync_playwright() as pw:
+            attached_cdp = False
+            browser = None
+            context = None
+            page = None
+            try:
+                if self.config.playwright_cdp_url:
+                    browser = pw.chromium.connect_over_cdp(self.config.playwright_cdp_url)
+                    attached_cdp = True
+                    # Look for existing tab opened by CarsPlus matching PPSR-Batch.aspx
+                    for ctx in browser.contexts:
+                        for p in ctx.pages:
+                            if "PPSR-Batch.aspx" in p.url and (not batch_no or f"BatchNum={batch_no}" in p.url):
+                                page = p
+                                context = ctx
+                                break
+                        if page is not None:
+                            break
+                    if page is None:
+                        context = browser.contexts[0] if browser.contexts else browser.new_context()
+                        page = context.new_page()
+                        page.goto(batch_url, wait_until="networkidle", timeout=nav_timeout_ms)
+                else:
+                    browser = pw.chromium.launch(headless=self.config.playwright_headless)
+                    context = browser.new_context(ignore_https_errors=True)
+                    page = context.new_page()
+                    page.goto(batch_url, wait_until="networkidle", timeout=nav_timeout_ms)
+
+                page.set_default_timeout(nav_timeout_ms)
+
+                # Extract BatchNum from URL if it wasn't read from Win32 dialog
+                if not batch_no:
+                    parsed_qs = urllib.parse.parse_qs(urllib.parse.urlparse(page.url).query)
+                    if "BatchNum" in parsed_qs and parsed_qs["BatchNum"]:
+                        batch_no = parsed_qs["BatchNum"][0]
+
+                # Locate the table row containing our VIN
+                target_row = page.locator("tr").filter(has_text=re.compile(re.escape(target_vin), re.IGNORECASE)).first
+                target_row.wait_for(state="visible", timeout=nav_timeout_ms)
+
+                # Ensure Send checkbox is ticked for our VIN
+                checkbox = target_row.locator("input[type='checkbox']").first
+                checkbox.wait_for(state="visible", timeout=nav_timeout_ms)
+                if not checkbox.is_checked():
+                    checkbox.check()
+                if not checkbox.is_checked():
+                    raise PpsrPortalError(f"Failed to tick 'Send' checkbox for VIN={target_vin} on {page.url}")
+                LOGGER.info("Confirmed 'Send' checkbox is ticked for VIN=%s (BatchNum=%s)", target_vin, batch_no)
+
+                # Click Send Batch and wait for redirect to PPSRBatchResult.aspx
+                send_btn = page.locator(
+                    "input[type='submit'][value*='Send Batch' i], "
+                    "input[type='button'][value*='Send Batch' i], "
+                    "button:has-text('Send Batch'), "
+                    "#btnSendBatch"
+                ).first
+                send_btn.wait_for(state="visible", timeout=nav_timeout_ms)
+
+                send_btn.click()
+                page.wait_for_url(re.compile(r"PPSRBatchResult\.aspx", re.IGNORECASE), timeout=result_timeout_ms)
+
+                page.wait_for_load_state("networkidle", timeout=nav_timeout_ms)
+                result_url = page.url
+                LOGGER.info("Redirected to PPSR result page: %s", result_url)
+
+                # Save compliance screenshot evidence
+                stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                evidence_file = self.config.ppsr_evidence_dir / f"{target_vin}_batch_{batch_no or 'unknown'}_{stamp}.png"
+                page.screenshot(path=str(evidence_file), full_page=True)
+
+                ppsr_status, wovr_status = self._parse_result_table(page, target_vin)
+                LOGGER.info(
+                    "PPSR result for VIN=%s (BatchNum=%s): PPSR Status=%s, WOVR Status=%s",
+                    target_vin,
+                    batch_no,
+                    ppsr_status,
+                    wovr_status,
+                )
+                return PpsrResult(
+                    batch_no=batch_no,
+                    vin=target_vin,
+                    ppsr_status=ppsr_status,
+                    wovr_status=wovr_status,
+                    result_url=result_url,
+                    evidence_path=str(evidence_file),
+                )
+            except PlaywrightTimeoutError as exc:
+                raise PpsrPortalError(f"Playwright timeout during PPSR batch {batch_no} for VIN {target_vin}: {exc}") from exc
+            finally:
+                if browser is not None and not attached_cdp:
+                    browser.close()
+
+    def _parse_result_table(self, page: Any, target_vin: str) -> Tuple[str, str]:
+        """Extract PPSR Status and WOVR Status for target_vin from PPSRBatchResult.aspx."""
+        tables = page.locator("table")
+        table_count = tables.count()
+        for t_idx in range(table_count):
+            table = tables.nth(t_idx)
+            rows = table.locator("tr")
+            row_count = rows.count()
+            if row_count < 2:
+                continue
+
+            # Determine header column indices from first row containing th or header-like text
+            header_cells = rows.nth(0).locator("th, td")
+            headers = [header_cells.nth(i).inner_text().strip().lower() for i in range(header_cells.count())]
+            ppsr_col = next((i for i, h in enumerate(headers) if "ppsr" in h and "status" in h), None)
+            if ppsr_col is None:
+                ppsr_col = next((i for i, h in enumerate(headers) if "ppsr" in h), None)
+            wovr_col = next((i for i, h in enumerate(headers) if "wovr" in h), None)
+
+            for r_idx in range(1, row_count):
+                row = rows.nth(r_idx)
+                row_text = row.inner_text()
+                if target_vin.upper() not in row_text.upper():
+                    continue
+                cells = row.locator("td, th")
+                cell_vals = [cells.nth(i).inner_text().strip() for i in range(cells.count())]
+
+                ppsr_status = cell_vals[ppsr_col] if (ppsr_col is not None and ppsr_col < len(cell_vals)) else ""
+                wovr_status = cell_vals[wovr_col] if (wovr_col is not None and wovr_col < len(cell_vals)) else ""
+
+                # Fallback pattern scan if headers weren't standard
+                if not ppsr_status:
+                    for val in cell_vals:
+                        if val.upper() in {"CLEARED", "ENCUMBERED", "STOLEN", "WRITTEN OFF", "ERROR", "FAILED", "NOT CHECKED"}:
+                            ppsr_status = val
+                            break
+                if not wovr_status:
+                    for val in cell_vals:
+                        if val.upper() in {"CLEAR", "WRITTEN OFF", "REPAIRABLE WRITE-OFF", "STATUTORY WRITE-OFF", "INSPECTED"}:
+                            wovr_status = val
+                            break
+
+                return ppsr_status.strip().upper(), wovr_status.strip().upper()
+
+        raise PpsrPortalError(f"Target VIN {target_vin} not found in result table on {page.url}")
+
+
+# ------------------------------------------------------------------------------
+# Main Workflow Orchestrator
+# ------------------------------------------------------------------------------
+
+
+class RpaWorker:
+    """Coordinates email polling, extraction, CarsPlus booking, PPSR checking, and payment approval."""
+
+    def __init__(
+        self,
+        config: WorkerConfig,
+        store: Optional[StateStore] = None,
+        monitor: Optional[ImapEmailMonitor] = None,
+        alerter: Optional[SmtpAlerter] = None,
+        parser: Optional[VehicleEmailParser] = None,
+        carsplus: Optional[CarsPlusDriver] = None,
+        ppsr_portal: Optional[PpsrPortalDriver] = None,
+    ) -> None:
+        self.config = config
+        self.store = store or StateStore(config.state_db_path)
+        self.monitor = monitor or ImapEmailMonitor(config)
+        self.alerter = alerter or SmtpAlerter(config)
+        self.parser = parser or VehicleEmailParser(config)
+        self.carsplus = carsplus or CarsPlusDriver(config)
+        self.ppsr_portal = ppsr_portal or PpsrPortalDriver(config)
+        self._stop_requested = False
+
+    def request_stop(self) -> None:
+        self._stop_requested = True
+
+    def process_email(self, raw_email: RawEmail) -> ProcessingOutcome:
+        if self.store.is_email_processed(raw_email.message_id, include_dry_run=False):
+            LOGGER.info("Skipping already processed email Message-ID=%s", raw_email.message_id)
+            return ProcessingOutcome(state="SKIPPED_DUPLICATE", summary="Email already processed previously.")
+
+        if not self.parser.is_vehicle_email(raw_email):
+            LOGGER.info("Ignoring non-vehicle email: Subject=%r From=%r", raw_email.subject, raw_email.sender)
+            outcome = ProcessingOutcome(state="IGNORED_NON_VEHICLE", summary="Non-vehicle email ignored.")
+            self.store.record(raw_email, outcome, dry_run=self.config.dry_run)
+            return outcome
+
+        vehicle = self.parser.extract(raw_email)
+        LOGGER.info("Extracted vehicle intake fields: %s", json.dumps(vehicle.to_log_dict()))
+
+        missing = vehicle.missing_mandatory_fields(allow_dealer_name_search=self.config.allow_dealer_name_search)
+        if missing:
+            reason = f"Missing mandatory fields: {', '.join(missing)}"
+            LOGGER.warning("Flagging email for MANUAL REVIEW (%s) | Subject=%r", reason, raw_email.subject)
+            self.alerter.send_alert(
+                subject=f"Manual Review Required - Missing Fields ({raw_email.subject[:60]})",
+                body=(
+                    f"A vehicle intake email could not be processed automatically and requires manual review.\n\n"
+                    f"Reason: {reason}\n"
+                    f"From: {raw_email.sender}\n"
+                    f"Subject: {raw_email.subject}\n"
+                    f"Date: {raw_email.date}\n\n"
+                    f"Extracted Fields:\n{json.dumps(vehicle.to_log_dict(), indent=2)}\n"
+                ),
+            )
+            outcome = ProcessingOutcome(state="MANUAL_REVIEW_MISSING_FIELDS", summary=reason, vehicle=vehicle)
+            self.store.record(raw_email, outcome, dry_run=self.config.dry_run)
+            self.monitor.finalize_message(raw_email.uid, target_folder=self.config.imap_manual_review_folder)
+            return outcome
+
+        if not self.config.dry_run and self.store.is_vin_already_booked(vehicle.vin):
+            reason = f"VIN {vehicle.vin} was already processed previously; skipping to prevent duplicate booking."
+            LOGGER.warning(reason)
+            outcome = ProcessingOutcome(state="SKIPPED_DUPLICATE_VIN", summary=reason, vehicle=vehicle)
+            self.store.record(raw_email, outcome, dry_run=self.config.dry_run)
+            return outcome
+
+        try:
+            # Step 1: Book Vehicle into CarsPlus (Pickups)
+            booking = self.carsplus.book_pickup(vehicle)
+
+            # Step 2a: Create PPSR Batch in CarsPlus
+            batch_no = self.carsplus.create_ppsr_batch(vehicle, booking.mta_no)
+
+            # Step 2b: Submit & Verify Batch in PPSR-B2G Web Portal via Playwright
+            ppsr_result = self.ppsr_portal.submit_and_verify_batch(batch_no, vehicle.vin)
+
+            # Step 2c: Sync PPSR/REVS reply back into CarsPlus
+            self.carsplus.sync_ppsr_reply(ppsr_result.batch_no, vehicle, booking.mta_no)
+
+            # Step 3: Payment Approval Gate
+            if not ppsr_result.is_cleared:
+                summary = (
+                    f"PPSR/WOVR NOT CLEAR for VIN={vehicle.vin} (MTA={booking.mta_no}): "
+                    f"PPSR Status={ppsr_result.ppsr_status}, WOVR Status={ppsr_result.wovr_status}. "
+                    f"Payment Status left as WITHHOLD."
+                )
+                LOGGER.warning(summary)
+                self.alerter.send_alert(
+                    subject=f"WITHHOLD ALERT - PPSR Not Cleared (VIN {vehicle.vin} / MTA {booking.mta_no})",
+                    body=(
+                        f"Vehicle failed automated PPSR/WOVR clearance check. Payment Status has been left as WITHHOLD.\n\n"
+                        f"VIN: {vehicle.vin}\n"
+                        f"Rego: {vehicle.rego}\n"
+                        f"MTA No: {booking.mta_no}\n"
+                        f"Account Key: {booking.account_key}\n"
+                        f"Vendor: {vehicle.vendor_name}\n"
+                        f"Batch No: {ppsr_result.batch_no}\n"
+                        f"PPSR Status: {ppsr_result.ppsr_status}\n"
+                        f"WOVR Status: {ppsr_result.wovr_status}\n"
+                        f"Result URL: {ppsr_result.result_url}\n"
+                        f"Evidence Screenshot: {ppsr_result.evidence_path or 'N/A'}\n"
+                    ),
+                )
+                outcome = ProcessingOutcome(
+                    state="WITHHELD_PPSR_ALERT",
+                    summary=summary,
+                    vehicle=vehicle,
+                    booking=booking,
+                    ppsr=ppsr_result,
+                )
+                self.store.record(raw_email, outcome, dry_run=self.config.dry_run)
+                self.monitor.finalize_message(raw_email.uid, target_folder=self.config.imap_manual_review_folder)
+                return outcome
+
+            # PPSR Status == CLEARED and WOVR Status == CLEAR -> Alter Payment Status
+            payment_status = self.carsplus.alter_payment_status_to_ok(vehicle, booking.mta_no)
+            if not payment_status.is_compliant:
+                summary = (
+                    f"Payment Status left as '{payment_status.payment_status}' for MTA={booking.mta_no} / VIN={vehicle.vin}: "
+                    + "; ".join(payment_status.compliance_failures())
+                )
+                self.alerter.send_alert(
+                    subject=f"Payment Withheld - Compliance Check Incomplete (MTA {booking.mta_no})",
+                    body=(
+                        f"PPSR was CLEARED, but Alter Payment Status compliance checks did not all pass.\n"
+                        f"Payment Status was NOT updated to OK TO PAY.\n\n"
+                        f"VIN: {vehicle.vin}\n"
+                        f"MTA No: {booking.mta_no}\n"
+                        f"Failures:\n- " + "\n- ".join(payment_status.compliance_failures()) + "\n"
+                    ),
+                )
+                outcome = ProcessingOutcome(
+                    state="WITHHELD_COMPLIANCE_REVIEW",
+                    summary=summary,
+                    vehicle=vehicle,
+                    booking=booking,
+                    ppsr=ppsr_result,
+                    payment=payment_status,
+                )
+                self.store.record(raw_email, outcome, dry_run=self.config.dry_run)
+                self.monitor.finalize_message(raw_email.uid, target_folder=self.config.imap_manual_review_folder)
+                return outcome
+
+            summary = (
+                f"Completed intake, PPSR CLEARED (Batch {ppsr_result.batch_no}), and set Payment Status to "
+                f"{payment_status.payment_status} for VIN={vehicle.vin} (MTA={booking.mta_no})."
+            )
+            LOGGER.info(summary)
+            outcome = ProcessingOutcome(
+                state="APPROVED_OK_TO_PAY",
+                summary=summary,
+                vehicle=vehicle,
+                booking=booking,
+                ppsr=ppsr_result,
+                payment=payment_status,
+            )
+            self.store.record(raw_email, outcome, dry_run=self.config.dry_run)
+            self.monitor.finalize_message(raw_email.uid, target_folder=self.config.imap_processed_folder)
+            return outcome
+
+        except DealerNotFoundError as exc:
+            LOGGER.warning("Dealer lookup failed for VIN=%s: %s", vehicle.vin, exc)
+            self.alerter.send_alert(
+                subject=f"Manual Review Required - Dealer Not Found ({vehicle.vendor_name or vehicle.vin})",
+                body=(
+                    f"Could not match Vendor/Dealer to a CarsPlus Account Key.\n\n"
+                    f"Error: {exc}\n"
+                    f"Extracted Fields:\n{json.dumps(vehicle.to_log_dict(), indent=2)}\n"
+                ),
+            )
+            outcome = ProcessingOutcome(state="MANUAL_REVIEW_DEALER_NOT_FOUND", summary=str(exc), vehicle=vehicle)
+            self.store.record(raw_email, outcome, dry_run=self.config.dry_run)
+            return outcome
+
+        except Exception as exc:
+            LOGGER.exception("RPA error while processing Subject=%r VIN=%s: %s", raw_email.subject, vehicle.vin, exc)
+            self.alerter.send_alert(
+                subject=f"RPA Error Processing Vehicle ({vehicle.vin or raw_email.subject[:40]})",
+                body=(
+                    f"An unexpected error occurred during automated processing.\n\n"
+                    f"Error: {exc}\n"
+                    f"Email Subject: {raw_email.subject}\n"
+                    f"Extracted Fields:\n{json.dumps(vehicle.to_log_dict(), indent=2)}\n"
+                ),
+            )
+            outcome = ProcessingOutcome(state="ERROR", summary=str(exc), vehicle=vehicle)
+            self.store.record(raw_email, outcome, dry_run=self.config.dry_run)
+            return outcome
+
+    def poll_once(self) -> List[ProcessingOutcome]:
+        LOGGER.debug("Polling %s (%s) for unread emails...", self.config.imap_user, self.config.imap_mailbox)
+        emails = self.monitor.fetch_unread()
+        if not emails:
+            LOGGER.debug("No unread emails found.")
+            return []
+        LOGGER.info("Fetched %d unread email(s).", len(emails))
+        outcomes: List[ProcessingOutcome] = []
+        for raw_email in emails:
+            if self._stop_requested:
+                break
+            outcomes.append(self.process_email(raw_email))
+        return outcomes
+
+    def run_forever(self) -> None:
+        mode = "DRY-RUN" if self.config.dry_run else "LIVE EXECUTION"
+        LOGGER.info(
+            "Starting CarsPlus RPA Worker [%s] | Inbox=%s | Poll=%ds | PPSR=%s",
+            mode,
+            self.config.imap_user,
+            self.config.poll_interval_seconds,
+            self.config.ppsr_base_url,
+        )
+        for warning in self.config.validate_and_warn():
+            LOGGER.warning("CONFIG WARNING: %s", warning)
+
+        while not self._stop_requested:
+            try:
+                self.poll_once()
+            except Exception as exc:
+                LOGGER.exception("Error during IMAP poll cycle: %s", exc)
+
+            # Interruptible sleep so Ctrl+C / SIGTERM exits promptly
+            deadline = time.monotonic() + self.config.poll_interval_seconds
+            while not self._stop_requested and time.monotonic() < deadline:
+                time.sleep(min(1.0, max(0.0, deadline - time.monotonic())))
+
+        LOGGER.info("CarsPlus RPA Worker stopped cleanly.")
+
+
+# ------------------------------------------------------------------------------
+# CLI Entrypoint
+# ------------------------------------------------------------------------------
+
+
+def build_arg_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Background Windows RPA worker for CarsPlus v3.43.1 & PPSR-B2G portal."
+    )
+    parser.add_argument("--config", type=Path, default=Path("config.env"), help="Path to config.env file.")
+    mode_group = parser.add_mutually_exclusive_group()
+    mode_group.add_argument("--dry-run", action="store_true", help="Force DRY_RUN=true (log actions without touching CarsPlus/PPSR).")
+    mode_group.add_argument("--live", action="store_true", help="Force DRY_RUN=false for live Windows execution.")
+    parser.add_argument("--once", action="store_true", help="Run a single IMAP poll cycle and exit.")
+    parser.add_argument(
+        "--test-email",
+        type=Path,
+        default=None,
+        help="Process a local .eml file through the pipeline (implies --dry-run unless --live is set).",
+    )
+    parser.add_argument(
+        "--inspect-ui",
+        action="store_true",
+        help="Windows only: connect to CarsPlus and dump Win32 control identifiers to ./logs/ui_inspect.txt.",
+    )
+    return parser
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    args = build_arg_parser().parse_args(argv)
+    config = WorkerConfig.from_env_file(args.config)
+
+    if args.dry_run:
+        config.dry_run = True
+    elif args.live:
+        config.dry_run = False
+    elif args.test_email is not None:
+        config.dry_run = True
+
+    setup_logging(config.log_dir, config.log_level)
+
+    if args.inspect_ui:
+        driver = CarsPlusDriver(config)
+        out_path = config.log_dir / f"ui_inspect_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt"
+        driver.inspect_ui(out_path)
+        LOGGER.info("Wrote CarsPlus Win32 control inspection dump to %s", out_path)
+        return 0
+
+    worker = RpaWorker(config)
+
+    def _handle_signal(signum: int, _frame: Any) -> None:
+        LOGGER.info("Received signal %d; shutting down after current step...", signum)
+        worker.request_stop()
+
+    signal.signal(signal.SIGINT, _handle_signal)
+    if hasattr(signal, "SIGTERM"):
+        signal.signal(signal.SIGTERM, _handle_signal)
+
+    if args.test_email is not None:
+        raw_bytes = args.test_email.read_bytes()
+        raw_email = parse_raw_email_bytes(raw_bytes, uid="local-test")
+        outcome = worker.process_email(raw_email)
+        LOGGER.info("Test email outcome: state=%s | summary=%s", outcome.state, outcome.summary)
+        return 0
+
+    if args.once:
+        for warning in config.validate_and_warn():
+            LOGGER.warning("CONFIG WARNING: %s", warning)
+        worker.poll_once()
+        return 0
+
+    worker.run_forever()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

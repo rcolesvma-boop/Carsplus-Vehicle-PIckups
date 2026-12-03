@@ -1,0 +1,14 @@
+# Core configuration & automation
+python-dotenv>=1.0.1
+playwright>=1.48.0
+
+# Windows Desktop RPA (CarsPlus v3.43.1 Win32 backend)
+pywinauto>=0.6.8; sys_platform == "win32"
+pywin32>=306; sys_platform == "win32"
+comtypes>=1.4.0; sys_platform == "win32"
+
+# Optional screenshots for error diagnostics & UI inspection
+Pillow>=10.4.0
+
+# Testing & development
+pytest>=8.3.0
