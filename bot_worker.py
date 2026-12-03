@@ -2539,20 +2539,48 @@ class CarsPlusDriver:
         pwa_mouse.click(button="left", coords=(first_cell_x, first_cell_y))
         self._pause(0.45)
 
-        # Safety guard: verify keyboard focus is NOT still on Account Key (AfxOleControl42) before typing Rego
-        try:
-            import win32gui  # type: ignore[import-not-found]
+        # Safety guard: verify CarsPlus's actual focused control (via GetGUIThreadInfo, since
+        # win32gui.GetFocus() only inspects the calling thread) is NOT an AfxOleControl42 header field.
+        def _get_remote_focus_class(target_hwnd: int) -> Tuple[int, str]:
+            import ctypes
+            from ctypes import wintypes
 
-            focused_hwnd = win32gui.GetFocus()
-            focused_cls = win32gui.GetClassName(focused_hwnd) if focused_hwnd else ""
-            LOGGER.info("Focused control before grid typing: hwnd=%s class=%r", hex(focused_hwnd) if focused_hwnd else None, focused_cls)
+            class GUITHREADINFO(ctypes.Structure):
+                _fields_ = [
+                    ("cbSize", wintypes.DWORD),
+                    ("flags", wintypes.DWORD),
+                    ("hwndActive", wintypes.HWND),
+                    ("hwndFocus", wintypes.HWND),
+                    ("hwndCapture", wintypes.HWND),
+                    ("hwndMenuOwner", wintypes.HWND),
+                    ("hwndMoveSize", wintypes.HWND),
+                    ("hwndCaret", wintypes.HWND),
+                    ("rcCaret", wintypes.RECT),
+                ]
+
+            user32 = ctypes.windll.user32
+            tid = user32.GetWindowThreadProcessId(target_hwnd, None)
+            info = GUITHREADINFO()
+            info.cbSize = ctypes.sizeof(GUITHREADINFO)
+            if tid and user32.GetGUIThreadInfo(tid, ctypes.byref(info)) and info.hwndFocus:
+                buf = ctypes.create_unicode_buffer(256)
+                user32.GetClassNameW(info.hwndFocus, buf, 256)
+                return int(info.hwndFocus), buf.value
+            return 0, ""
+
+        try:
+            focused_hwnd, focused_cls = _get_remote_focus_class(g_wrapper.handle)
+            LOGGER.info(
+                "Focused control before grid typing: hwnd=%s class=%r",
+                hex(focused_hwnd) if focused_hwnd else None,
+                focused_cls,
+            )
             if focused_cls == "AfxOleControl42":
                 # Focus was still on a header OLE box; click slightly lower into Row 1 and re-focus grid
                 g_wrapper.set_focus()
                 pwa_mouse.double_click(button="left", coords=(first_cell_x, grect.top + 55))
                 self._pause(0.45)
-                focused_hwnd = win32gui.GetFocus()
-                focused_cls = win32gui.GetClassName(focused_hwnd) if focused_hwnd else ""
+                focused_hwnd, focused_cls = _get_remote_focus_class(g_wrapper.handle)
                 if focused_cls == "AfxOleControl42":
                     raise UiAutomationError(
                         "Safety abort: keyboard focus remained on AfxOleControl42 (Account Key) instead of Vehicle Details grid."
@@ -2606,7 +2634,7 @@ class CarsPlusDriver:
         return BookingResult(mta_no=mta_no, account_key=resolved_account_key, raw_confirmation=raw_msg)
 
     def _switch_to_vehicle_details_tab(self, pickups_win: Any) -> Any:
-        """Activate the Vehicle Details tab on VB6 SSTabCtlWndClass until ApexGrid moves onscreen."""
+        """Activate the Vehicle Details tab on VB6 SSTabCtlWndClass until the large Vehicle Details ApexGrid moves onscreen."""
         from pywinauto import mouse as pwa_mouse  # type: ignore[import-not-found]
 
         parent_wrapper = pickups_win.wrapper_object() if hasattr(pickups_win, "wrapper_object") else pickups_win
@@ -2615,20 +2643,41 @@ class CarsPlusDriver:
         except Exception:
             pass
         self._pause(0.3)
-        frect = parent_wrapper.rectangle()
+
+        tab_ctrl = self._find_control(pickups_win, "tab_control")
+        t_wrapper = tab_ctrl.wrapper_object() if hasattr(tab_ctrl, "wrapper_object") else tab_ctrl
+        trect = t_wrapper.rectangle()
+        tab_width = max(200, trect.width())
+        min_grid_width = max(400, int(tab_width * 0.6))
 
         def _grid_onscreen() -> Optional[Any]:
+            # Collection Details has a small (~181x76) 'Code | Desc' ApexGrid near Assessor;
+            # the Vehicle Details grid spans most of the tab width (>=400px wide, >=120px tall).
             try:
                 cur_frect = parent_wrapper.rectangle()
+                best: Optional[Any] = None
+                best_area = 0
                 for child in parent_wrapper.descendants(class_name="TG60.ApexGridOleDB32.20"):
                     try:
                         crect = child.rectangle()
                         rel_x = crect.left - cur_frect.left
-                        LOGGER.debug("ApexGrid candidate rect=%s rel_x=%d visible=%s", crect, rel_x, child.is_visible())
-                        if rel_x >= -20 and crect.width() > 100:
-                            return child
+                        w, h = crect.width(), crect.height()
+                        LOGGER.debug(
+                            "ApexGrid candidate rect=%s size=%dx%d rel_x=%d visible=%s",
+                            crect,
+                            w,
+                            h,
+                            rel_x,
+                            child.is_visible(),
+                        )
+                        if rel_x >= -20 and w >= min_grid_width and h >= 120:
+                            area = w * h
+                            if area > best_area:
+                                best = child
+                                best_area = area
                     except Exception:
                         continue
+                return best
             except Exception as exc:
                 LOGGER.debug("_grid_onscreen scan error: %s", exc)
             return None
@@ -2636,11 +2685,6 @@ class CarsPlusDriver:
         grid = _grid_onscreen()
         if grid is not None:
             return grid
-
-        tab_ctrl = self._find_control(pickups_win, "tab_control")
-        t_wrapper = tab_ctrl.wrapper_object() if hasattr(tab_ctrl, "wrapper_object") else tab_ctrl
-        trect = t_wrapper.rectangle()
-        tab_width = max(200, trect.width())
 
         # On CarsPlus Pickups, 'Vehicle Details' is the 2nd tab centered at ~50% width, y=+14px from tab top
         for frac in (0.50, 0.45, 0.55, 0.40, 0.60):
@@ -2659,7 +2703,7 @@ class CarsPlusDriver:
                 return grid
 
         raise UiAutomationError(
-            "Could not activate 'Vehicle Details' tab on Pickups SSTabCtlWndClass (ApexGrid stayed offscreen)."
+            "Could not activate 'Vehicle Details' tab on Pickups SSTabCtlWndClass (Vehicle Details ApexGrid stayed offscreen)."
         )
 
     def _search_dealer_by_name(self, pickups_win: Any, vendor_name: str) -> str:
