@@ -705,8 +705,17 @@ def _extract_pdf_text(pdf_bytes: bytes, filename: str = "attachment.pdf") -> str
         return ""
     try:
         reader = PdfReader(io.BytesIO(pdf_bytes))
-        pages = [(p.extract_text() or "").strip() for p in reader.pages]
-        text = "\n".join(p for p in pages if p)
+        pages: List[str] = []
+        for p in reader.pages:
+            try:
+                page_txt = p.extract_text(extraction_mode="layout") or ""
+            except TypeError:
+                page_txt = p.extract_text() or ""
+            if not page_txt.strip():
+                page_txt = p.extract_text() or ""
+            if page_txt.strip():
+                pages.append(page_txt.strip())
+        text = "\n".join(pages)
         if not text:
             LOGGER.warning("PDF '%s' contained no selectable text (may be a scanned image).", filename)
         return text
@@ -1619,33 +1628,75 @@ class VehicleEmailParser:
         self._resolve_vendor_map(regex_result)
         return regex_result
 
-    def _extract_vin(self, text: str) -> str:
-        # 1. Prefer explicitly labeled VIN / Chassis
+    def _strip_noise_urls(self, text: str) -> str:
+        cleaned = re.sub(r"<(?:https?|mailto|tel):[^>]+>", " ", text, flags=re.IGNORECASE)
+        cleaned = re.sub(r"https?://\S+", " ", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\[cid:[^\]]+\]", " ", cleaned, flags=re.IGNORECASE)
+        return cleaned
+
+    def _extract_vin_and_rego(self, text: str) -> Tuple[str, str, str]:
+        """Return (vin, adjacent_rego, adjacent_date_year) from labeled, standalone, or glued DMS lines."""
+        # 1. Explicitly labeled VIN / Chassis
         for match in VIN_LABELED_RE.finditer(text):
             candidate = re.sub(r"[\s\-]", "", match.group(1)).upper()[:17]
             if is_valid_vin(candidate):
-                return candidate
-        # 2. Fallback: standalone 17-char ISO 3779 token containing both letters and digits
-        for match in VIN_STRICT_RE.finditer(text):
-            candidate = match.group(1).upper()
-            if is_valid_vin(candidate) and any(c.isdigit() for c in candidate) and any(c.isalpha() for c in candidate):
-                return candidate
-        return ""
+                return candidate, "", ""
 
-    def _extract_regex(self, raw_email: RawEmail) -> VehicleIntake:
-        combined = f"{raw_email.subject}\n{raw_email.body_text}"
+        # 2. Standalone 17-char ISO 3779 token (also inspect trailing text on same line for Rego + Date)
+        for line in text.splitlines():
+            for match in VIN_STRICT_RE.finditer(line):
+                candidate = match.group(1).upper()
+                if is_valid_vin(candidate) and any(c.isdigit() for c in candidate) and any(c.isalpha() for c in candidate):
+                    trailing = line[match.end() :].strip()
+                    adj_rego = ""
+                    adj_year = ""
+                    rm = re.match(r"^([A-Z0-9]{4,7})\b", trailing)
+                    if rm and not rm.group(1).isdigit() and rm.group(1).upper() not in {"USED", "NEW", "DEMO", "STOCK", "REGO"}:
+                        adj_rego = rm.group(1).upper()
+                    dm = re.search(r"\b\d{1,2}/\d{1,2}/(19[6-9]\d|20[0-3]\d)\b", trailing)
+                    if dm:
+                        adj_year = dm.group(1)
+                    return candidate, adj_rego, adj_year
 
-        vin = self._extract_vin(combined)
-        account_key = _extract_labeled_value(
-            combined,
-            [r"Account\s*Key", r"Account\s*(?:No|Number|Code)", r"Dealer\s*(?:Key|Code)", r"Acct\s*Key", r"AccountKey"],
+        # 3. Glued DMS PDF token: 11-char WMI/VDS + 6-digit VIN serial immediately followed by 4-7 char AU Rego
+        #    Example from Titan DMS: "5TDZZ3FH00S217749EXS29M 01/08/2017"
+        glued_re = re.compile(r"\b([A-HJ-NPR-Z0-9]{11}\d{6})([A-Z0-9]{4,7})\b")
+        for line in text.splitlines():
+            m = glued_re.search(line)
+            if m:
+                candidate = m.group(1).upper()
+                if is_valid_vin(candidate) and any(c.isalpha() for c in candidate):
+                    adj_rego = m.group(2).upper()
+                    trailing = line[m.end() :]
+                    dm = re.search(r"\b\d{1,2}/\d{1,2}/(19[6-9]\d|20[0-3]\d)\b", trailing)
+                    adj_year = dm.group(1) if dm else ""
+                    return candidate, adj_rego, adj_year
+
+        return "", "", ""
+
+    def _extract_vin(self, text: str) -> str:
+        vin, _, _ = self._extract_vin_and_rego(self._strip_noise_urls(text))
+        return vin
+
+    def _is_internal_or_buyer_name(self, name: str) -> bool:
+        low = _normalize_key(name)
+        if not low:
+            return True
+        blocked = (
+            "valley motor auctions",
+            "valley auctions",
+            "titles",
+            "accounts",
+            "admin",
+            "noreply",
+            "no reply",
+            "automated",
         )
-        # Clean account key to first token if trailing notes exist
-        if account_key:
-            account_key = re.split(r"\s{2,}|\(|/", account_key)[0].strip().upper()
+        return any(b == low or b in low for b in blocked)
 
-        vendor_name = _extract_labeled_value(
-            combined,
+    def _extract_vendor_name(self, cleaned_text: str, raw_email: RawEmail) -> str:
+        labeled = _extract_labeled_value(
+            cleaned_text,
             [
                 r"Vendor\s*/\s*Dealer(?:\s*Name)?",
                 r"Vendor(?:\s*Name)?",
@@ -1656,51 +1707,172 @@ class VehicleEmailParser:
                 r"Purchased\s*From",
             ],
         )
-        if not vendor_name and raw_email.sender:
+        if labeled and not self._is_internal_or_buyer_name(labeled) and not re.match(r"^(?:Delivery|Fee|Charge)\b", labeled, re.IGNORECASE):
+            return labeled
+
+        # Look for dealership trading names in email signature / invoice header (e.g. "Tony Leahey Motor Group")
+        dealer_line_re = re.compile(
+            r"^\s*([A-Za-z0-9&'\-., ]{3,65}\b(?:Motor\s+Group|Auto\s+Group|Motors|Automotive|Dealership|Autos|Cars))\s*$",
+            re.IGNORECASE,
+        )
+        for line in cleaned_text.splitlines():
+            m = dealer_line_re.match(line.strip())
+            if m:
+                cand = re.sub(r"\s+", " ", m.group(1)).strip(" -:,.")
+                # Skip job title lines like "GM Ford & Used Cars"
+                if re.match(r"^(?:GM|Manager|Sales|Director|Used\s+Cars)\b", cand, re.IGNORECASE):
+                    continue
+                if not self._is_internal_or_buyer_name(cand):
+                    return cand
+
+        # Secondary: Pty Ltd entity on invoice (e.g. "Account: Axprey Pty Ltd") excluding buyer Valley Motor Auctions
+        pty_re = re.compile(r"(?:Account(?:\s*Name)?\s*[:\-]\s*)?([A-Za-z0-9&'\- ]{2,50}\bPty\.?\s*Ltd\.?)", re.IGNORECASE)
+        for match in pty_re.finditer(cleaned_text):
+            cand = re.sub(r"\s+", " ", match.group(1)).strip(" -:,.")
+            if not self._is_internal_or_buyer_name(cand):
+                return cand
+
+        # Fallback to non-internal sender display name (ignoring @valleyauctions.com.au forwarders like Titles)
+        if raw_email.sender and EXPECTED_DOMAIN not in raw_email.sender.lower():
             display_name, _ = email.utils.parseaddr(raw_email.sender)
-            if display_name and "@" not in display_name and len(display_name) >= 3:
-                vendor_name = display_name.strip().strip('"')
+            if display_name and "@" not in display_name and len(display_name) >= 3 and not self._is_internal_or_buyer_name(display_name):
+                return display_name.strip().strip('"')
+
+        # Forwarded "From: Name <user@dealer.com.au>" fallback
+        for m in re.finditer(r"(?im)^From:\s*([^<\r\n]+)<([^>\r\n]+)>", cleaned_text):
+            addr = m.group(2).strip().lower()
+            name = m.group(1).strip().strip('"')
+            if EXPECTED_DOMAIN not in addr and name and not self._is_internal_or_buyer_name(name):
+                return name
+
+        return ""
+
+    def _extract_make_model_from_line(self, line: str) -> Tuple[str, str]:
+        for known_make in KNOWN_MAKES:
+            mk_match = re.search(rf"\b{re.escape(known_make)}\b", line, re.IGNORECASE)
+            if not mk_match:
+                continue
+            after = line[mk_match.end() :].strip()
+            tokens = re.findall(r"[A-Za-z0-9\-]+", after)
+            stop_words = {
+                "white", "black", "silver", "grey", "gray", "red", "blue", "green", "gold", "bronze",
+                "auto", "manual", "spts", "sports", "2wd", "4wd", "awd", "fwd", "rwd", "used", "new",
+            }
+            model_tokens: List[str] = []
+            for tok in tokens[:5]:
+                low = tok.lower()
+                if is_valid_vin(tok) or low in stop_words:
+                    break
+                if any(low == s.lower() for s in KNOWN_STYLES):
+                    break
+                if re.fullmatch(r"\d+(?:st|dr|sp|cyl)", low):
+                    break
+                # Skip internal chassis/series codes like GSU50R when placed between model and trim (e.g. Kluger GSU50R GXL)
+                if model_tokens and re.fullmatch(r"[A-Z]{2,4}\d{2,3}[A-Z]?", tok):
+                    continue
+                model_tokens.append(tok)
+                if len(model_tokens) >= 2:
+                    break
+            return known_make, " ".join(model_tokens)
+        return "", ""
+
+    def _extract_regex(self, raw_email: RawEmail) -> VehicleIntake:
+        combined_raw = f"{raw_email.subject}\n{raw_email.body_text}"
+        combined = self._strip_noise_urls(combined_raw)
+
+        vin, adj_rego, adj_year = self._extract_vin_and_rego(combined)
+        account_key = _extract_labeled_value(
+            combined,
+            [r"Account\s*Key", r"Account\s*(?:No|Number|Code)", r"Dealer\s*(?:Key|Code)", r"Acct\s*Key", r"AccountKey"],
+        )
+        if account_key:
+            account_key = re.split(r"\s{2,}|\(|/", account_key)[0].strip().upper()
+
+        vendor_name = self._extract_vendor_name(combined, raw_email)
 
         rego = _extract_labeled_value(
             combined,
-            [r"Rego", r"Registration(?:\s*(?:No|Number))?", r"Reg\s*(?:No|Number|#)", r"Plate(?:\s*No)?"],
+            [r"Rego\s*(?:No|Number)?", r"Registration(?:\s*(?:No|Number))?", r"Reg\s*(?:No|Number|#)", r"Plate(?:\s*No)?"],
         )
         if rego:
             rego = re.split(r"\s{2,}|\(|,", rego)[0].strip().upper()
+            if rego in {"EXPIRY", "EXPIRY:", "NO", "NO:", "NUMBER", "DATE", "STATUS", "NONE"} or len(rego) < 3 or len(rego) > 8:
+                rego = ""
+        if not rego and adj_rego:
+            rego = adj_rego
 
+        current_year = datetime.now().year
+        current_max_year = current_year + 2
         year_raw = _extract_labeled_value(combined, [r"Build\s*Year", r"Model\s*Year", r"Year", r"MY"])
         year = ""
-        current_max_year = datetime.now().year + 2
         if year_raw:
             ym = re.search(r"\b(19[5-9]\d|20[0-4]\d)\b", year_raw)
             if ym and int(ym.group(1)) <= current_max_year:
                 year = ym.group(1)
+        if not year and adj_year:
+            year = adj_year
 
         make = _extract_labeled_value(combined, [r"Make", r"Manufacturer", r"Brand"])
         model = _extract_labeled_value(combined, [r"Model", r"Series"])
         style = _extract_labeled_value(combined, [r"Body\s*Style", r"Style", r"Body\s*Type", r"Body"])
-        colour = _extract_labeled_value(combined, [r"Colour", r"Color", r"Exterior\s*Colou?r"])
+        colour = _extract_labeled_value(combined, [r"Vehicle\s*Colou?r", r"Exterior\s*Colou?r", r"Colour", r"Color"])
 
-        price_raw = _extract_labeled_value(
-            combined,
-            [
-                r"Purchase\s*Price",
-                r"Agreed\s*Price",
-                r"Buy\s*Price",
-                r"Price(?:\s*\(Inc\.?\s*GST\))?",
-                r"Cost",
-                r"Amount",
-                r"Total",
-            ],
-        )
-        price = normalize_price(price_raw)
+        # Price: prioritize Balance Owing / Total Inclusive of GST before generic ex-GST amounts
+        price = ""
+        inc_gst_patterns = [
+            re.compile(r"BALANCE\s+OWING\s*[:\-]?\s*\$\s*([\d,]+(?:\.\d{1,2})?)", re.IGNORECASE),
+            re.compile(r"(?:VEHICLE\s+)?TOTAL\s+INCLUSIVE\s+OF\s+G\.?S\.?T\.?\s*[:\-]?\s*\$\s*([\d,]+(?:\.\d{1,2})?)", re.IGNORECASE),
+            re.compile(r"TOTAL\s*\(?INC\.?\s*G\.?S\.?T\.?\)?\s*[:\-]?\s*\$\s*([\d,]+(?:\.\d{1,2})?)", re.IGNORECASE),
+        ]
+        for pat in inc_gst_patterns:
+            pm = pat.search(combined)
+            if pm:
+                price = normalize_price(pm.group(1))
+                if price:
+                    break
+
         if not price:
-            dollar_match = re.search(r"\$\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d{4,6}(?:\.\d{1,2})?)", combined)
-            if dollar_match:
-                price = normalize_price(dollar_match.group(1))
+            price_raw = _extract_labeled_value(
+                combined,
+                [
+                    r"Purchase\s*Price",
+                    r"Agreed\s*Price",
+                    r"Buy\s*Price",
+                    r"Price(?:\s*\(Inc\.?\s*GST\))?",
+                    r"Cost",
+                    r"Amount",
+                    r"Total",
+                ],
+            )
+            price = normalize_price(price_raw)
 
-        # Parse combined vehicle summary line if Make/Model/Year/Style were not separately labeled
+        if not price:
+            # On multi-line tax invoices, prefer the largest dollar total (Inc GST >= Ex GST > GST)
+            amounts: List[Tuple[float, str]] = []
+            for m in re.finditer(r"\$\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d{3,6}(?:\.\d{1,2})?)", combined):
+                norm = normalize_price(m.group(1))
+                if norm:
+                    val = float(norm)
+                    if val > 0:
+                        amounts.append((val, norm))
+            if amounts:
+                amounts.sort(key=lambda pair: pair[0], reverse=True)
+                price = amounts[0][1]
+
+        # Parse combined vehicle summary line (explicit label, PDF description line starting with Make, or subject)
         vehicle_line = _extract_labeled_value(combined, [r"Vehicle(?:\s*Details)?", r"Car", r"Description"])
+        if not make:
+            # Scan PDF/email lines for a line starting with a known Make (e.g. "TOYOTA Kluger GSU50R GXL Wagon ...")
+            for ln in combined.splitlines():
+                stripped = ln.strip()
+                if any(re.match(rf"^{re.escape(mk)}\b", stripped, re.IGNORECASE) for mk in KNOWN_MAKES):
+                    found_make, found_model = self._extract_make_model_from_line(stripped)
+                    if found_make:
+                        make = found_make
+                        if not model and found_model:
+                            model = found_model
+                        break
+
         summary_source = vehicle_line or raw_email.subject
         if summary_source:
             if not year:
@@ -1708,29 +1880,27 @@ class VehicleEmailParser:
                 if ym and int(ym.group(1)) <= current_max_year:
                     year = ym.group(1)
             if not make:
-                for known_make in KNOWN_MAKES:
-                    mk_match = re.search(rf"\b{re.escape(known_make)}\b", summary_source, re.IGNORECASE)
-                    if mk_match:
-                        make = known_make
-                        if not model:
-                            after = summary_source[mk_match.end() :].strip()
-                            # Grab up to 2 tokens after make that aren't style/colour/VIN
-                            tokens = re.findall(r"[A-Za-z0-9\-]+", after)
-                            model_tokens: List[str] = []
-                            for tok in tokens[:3]:
-                                if is_valid_vin(tok) or tok.lower() in {"white", "black", "silver", "grey", "gray", "red", "blue"}:
-                                    break
-                                if any(tok.lower() == s.lower() for s in KNOWN_STYLES):
-                                    break
-                                model_tokens.append(tok)
-                            if model_tokens:
-                                model = " ".join(model_tokens[:2])
-                        break
-            if not style:
-                for known_style in KNOWN_STYLES:
-                    if re.search(rf"\b{re.escape(known_style)}\b", combined, re.IGNORECASE):
-                        style = known_style
-                        break
+                found_make, found_model = self._extract_make_model_from_line(summary_source)
+                if found_make:
+                    make = found_make
+                    if not model and found_model:
+                        model = found_model
+
+        # Fallback Build/Compliance year from dd/mm/yyyy dates strictly before current year when still blank
+        if not year:
+            past_years = [
+                int(m.group(1))
+                for m in re.finditer(r"\b\d{1,2}/\d{1,2}/(19[7-9]\d|20[0-2]\d)\b", combined)
+                if 1970 <= int(m.group(1)) < current_year
+            ]
+            if past_years:
+                year = str(min(past_years))
+
+        if not style:
+            for known_style in KNOWN_STYLES:
+                if re.search(rf"\b{re.escape(known_style)}\b", combined, re.IGNORECASE):
+                    style = known_style
+                    break
 
         return VehicleIntake(
             vendor_name=vendor_name,

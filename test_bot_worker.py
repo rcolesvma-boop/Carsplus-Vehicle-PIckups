@@ -211,6 +211,52 @@ def test_rejects_invalid_vin_with_illegal_iso3779_chars(tmp_path: Path) -> None:
     assert bw.is_valid_vin("MR0HA3CD400123456") is True
 
 
+def test_extracts_titan_dms_pdf_invoice_forwarded_by_titles(tmp_path: Path) -> None:
+    cfg = make_test_config(tmp_path)
+    parser = bw.VehicleEmailParser(cfg)
+    raw = make_raw_email(
+        sender="Titles <titles@valleyauctions.com.au>",
+        subject="Fw: Used Vehicle Invoice - 968240",
+        body=(
+            "From: Matthew Greatbatch <Matt.Greatbatch@tonyleahey.com.au>\n"
+            "To: Titles <titles@valleyauctions.com.au>\n"
+            "Subject: FW: Used Vehicle Invoice - 968240\n"
+            "GM Ford & Used Cars\n"
+            "Tony Leahey Motor Group\n"
+            "25 Cameron Place Orange NSW 2800\n"
+            "--- PDF ATTACHMENT: Used Vehicle Invoice - 968240.PDF ---\n"
+            "Vehicle Sub-Total excluding G.S.T.\n"
+            "$909.09\n"
+            "$9,090.91\n"
+            "$10,000.00\n"
+            "TOYOTA Kluger GSU50R GXL Wagon 7st 5dr Spts Auto 8sp 2WD 3.5i $9,090.91\n"
+            "Vehicle Colour: Silver\n"
+            "GOODS WILL BE DELIVERED ON RECEIPT OF BALANCE OWING $10,000.00\n"
+            "Account:Axprey Pty Ltd NAB BSB:\n"
+            "TAX INVOICE\n"
+            "Invoice To : Valley Motor Auctions Pty Ltd\n"
+            "Build Date:EngineRego Expiry: Odometer:\n"
+            "VIN No:Stock No:Rego No:\n"
+            "5TDZZ3FH00S217749EXS29M 01/08/2017\n"
+            "01/06/20172GRF333640\n"
+            "26/07/2027\n"
+            "01/12/2026\n"
+        ),
+    )
+    assert parser.is_vehicle_email(raw) is True
+    intake = parser.extract(raw)
+    assert intake.vendor_name == "Tony Leahey Motor Group"
+    assert intake.vin == "5TDZZ3FH00S217749"
+    assert intake.rego == "EXS29M"
+    assert intake.year == "2017"
+    assert intake.make == "Toyota"
+    assert intake.model == "Kluger GXL"
+    assert intake.style == "Wagon"
+    assert intake.colour == "Silver"
+    assert intake.price == "10000.00"
+    assert intake.missing_mandatory_fields(allow_dealer_name_search=True) == []
+
+
 def test_flags_missing_vin_for_manual_review(tmp_path: Path) -> None:
     cfg = make_test_config(tmp_path)
     alerter = MagicMock()
