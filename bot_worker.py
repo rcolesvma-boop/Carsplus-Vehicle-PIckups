@@ -2959,9 +2959,15 @@ class CarsPlusDriver:
             # unless dropdown acceptance ({ENTER}) already moved to the next column.
             if not already_advanced:
                 pwa_keyboard.send_keys("{TAB}", pause=0.05)
-                self._pause(0.28)
+                self._pause(0.45 if col_name in ("Rego", "VIN") else 0.28)
+            # CarsPlus pops up a '#32770' OK-only prompt (e.g. "This vehicle has been processed
+            # before with MTA No. 281794- Previous registration EXS29M") when tabbing off Rego/VIN.
+            # Click OK immediately and continue populating the remaining columns.
+            if self._dismiss_info_popup_if_present(f"grid_{col_name}"):
+                self._pause(0.35)
 
         self._pause(0.5)
+        self._dismiss_info_popup_if_present("grid_post_commit")
 
         # Verify the bottom 'Total' box updated (row committed) before clicking OK
         def _read_pickup_total(log_candidates: bool = False) -> Optional[float]:
@@ -3160,10 +3166,110 @@ class CarsPlusDriver:
         LOGGER.info("Matched dealer '%s' -> CarsPlus Account Key '%s'", vendor_name, account_key)
         return account_key
 
+    def _dismiss_info_popup_if_present(self, context_label: str = "") -> Optional[str]:
+        """Detect and click OK on CarsPlus Win32 '#32770' informational MessageBoxes.
+
+        Handles prompts such as:
+          "This vehicle has been processed before with MTA No. 281794- Previous registration EXS29M"
+        Only auto-clicks dialogs that either have a single OK button or explicitly match known
+        informational prompts, so unexpected Yes/No error confirmations aren't blindly dismissed.
+        """
+        if self._main_win is None:
+            return None
+        try:
+            import ctypes
+            from ctypes import wintypes
+            from pywinauto import mouse as pwa_mouse  # type: ignore[import-not-found]
+            from pywinauto import keyboard as pwa_keyboard  # type: ignore[import-not-found]
+
+            user32 = ctypes.windll.user32
+            target_pid = wintypes.DWORD(0)
+            user32.GetWindowThreadProcessId(int(self._main_win.handle), ctypes.byref(target_pid))
+            if not target_pid.value:
+                return None
+
+            WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+            dialogs: List[int] = []
+
+            def _enum_top(hwnd: int, _lparam: int) -> bool:
+                if not user32.IsWindowVisible(hwnd):
+                    return True
+                pid = wintypes.DWORD(0)
+                user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                if pid.value != target_pid.value:
+                    return True
+                cls_buf = ctypes.create_unicode_buffer(128)
+                user32.GetClassNameW(hwnd, cls_buf, 128)
+                if cls_buf.value == "#32770":
+                    dialogs.append(int(hwnd))
+                return True
+
+            user32.EnumWindows(WNDENUMPROC(_enum_top), 0)
+            if not dialogs:
+                return None
+
+            def _get_text(hwnd: int) -> str:
+                n = user32.GetWindowTextLengthW(hwnd)
+                if n <= 0:
+                    return ""
+                buf = ctypes.create_unicode_buffer(n + 2)
+                user32.GetWindowTextW(hwnd, buf, n + 2)
+                return buf.value.strip()
+
+            for dlg_hwnd in dialogs:
+                title = _get_text(dlg_hwnd)
+                static_texts: List[str] = []
+                buttons: List[Tuple[int, str]] = []
+
+                def _enum_child(ch_hwnd: int, _lparam: int) -> bool:
+                    cls_buf = ctypes.create_unicode_buffer(128)
+                    user32.GetClassNameW(ch_hwnd, cls_buf, 128)
+                    cls = cls_buf.value
+                    txt = _get_text(ch_hwnd)
+                    if cls == "Static" and txt:
+                        static_texts.append(txt)
+                    elif cls == "Button" and txt:
+                        buttons.append((int(ch_hwnd), txt))
+                    return True
+
+                user32.EnumChildWindows(dlg_hwnd, WNDENUMPROC(_enum_child), 0)
+                body = " | ".join(static_texts)
+                full_msg = f"{title}: {body}" if body else title
+                btn_labels = [lbl.replace("&", "").strip().upper() for _, lbl in buttons]
+                ok_btn_hwnd = next((bh for bh, lbl in buttons if lbl.replace("&", "").strip().upper() == "OK"), 0)
+
+                is_prior_vehicle = "processed before" in body.lower() or "previous registration" in body.lower()
+                is_single_ok = len(buttons) == 1 and ok_btn_hwnd != 0
+
+                if ok_btn_hwnd and (is_prior_vehicle or is_single_ok):
+                    LOGGER.info(
+                        "Dismissing CarsPlus prompt [%s] (buttons=%s): %s",
+                        context_label or "popup",
+                        btn_labels,
+                        full_msg,
+                    )
+                    rc = wintypes.RECT()
+                    if user32.GetWindowRect(ok_btn_hwnd, ctypes.byref(rc)):
+                        cx = (rc.left + rc.right) // 2
+                        cy = (rc.top + rc.bottom) // 2
+                        pwa_mouse.click(button="left", coords=(cx, cy))
+                    else:
+                        user32.SetForegroundWindow(dlg_hwnd)
+                        pwa_keyboard.send_keys("{ENTER}", pause=0.05)
+                    self._pause(0.4)
+                    if user32.IsWindowVisible(dlg_hwnd):
+                        user32.SetForegroundWindow(dlg_hwnd)
+                        pwa_keyboard.send_keys("{ENTER}", pause=0.05)
+                        self._pause(0.35)
+                    return full_msg
+        except Exception as exc:
+            LOGGER.debug("_dismiss_info_popup_if_present error: %s", exc)
+        return None
+
     def _capture_mta_after_save(self, pre_ok_mta: str, pickups_win: Any) -> Tuple[str, str]:
         _, Desktop = self._import_pywinauto()
         mta_patterns = [
-            re.compile(r"(?:MTA|Stock)\s*(?:No|Number|#)?\s*[:=\-#]?\s*([A-Z0-9\-]{3,16})", re.IGNORECASE),
+            re.compile(r"(?:MTA|Stock)\s*(?:No|Number|#)?\.?\s*[:=\-#]?\s*([A-Z0-9\-]{3,16})", re.IGNORECASE),
             re.compile(r"\b(\d{5,9})\b"),
         ]
         # Check for confirmation dialog popup first
@@ -3173,6 +3279,16 @@ class CarsPlusDriver:
                 dlg = self._app.top_window()
                 dlg_text = self._read_window_all_text(dlg)
                 if dlg != self._main_win and dlg != pickups_win and dlg_text:
+                    # Never capture a historical MTA No from a "processed before" warning
+                    if "processed before" in dlg_text.lower() or "previous registration" in dlg_text.lower():
+                        LOGGER.info("Dismissing prior-vehicle warning during save: %s", dlg_text)
+                        try:
+                            self._find_control(dlg, "ok_btn", timeout=2.0).click_input()
+                        except Exception:
+                            dlg.type_keys("{ENTER}")
+                        self._pause(0.5)
+                        continue
+                    LOGGER.info("CarsPlus post-save dialog text: %s", dlg_text)
                     for pat in mta_patterns:
                         m = pat.search(dlg_text)
                         if m:
