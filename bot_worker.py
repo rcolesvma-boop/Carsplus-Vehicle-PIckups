@@ -375,17 +375,27 @@ class WorkerConfig:
             ppsr_evidence_dir=Path(get("PPSR_EVIDENCE_DIR") or "./logs/ppsr_evidence"),
         )
 
-        # Load optional vendor map
-        if cfg.vendor_map_file and cfg.vendor_map_file.exists():
+        # Load dealer Account Key mappings: auto-load vendor_map.example.json + vendor_map.json
+        # next to the config file, then overlay explicit VENDOR_MAP_FILE if configured.
+        base_dir = config_path.parent
+        candidate_maps: List[Path] = []
+        for p in (base_dir / "vendor_map.example.json", base_dir / "vendor_map.json", cfg.vendor_map_file):
+            if p is None:
+                continue
+            resolved = p if p.is_absolute() else (base_dir / p)
+            if resolved.exists() and resolved not in candidate_maps:
+                candidate_maps.append(resolved)
+        for map_path in candidate_maps:
             try:
-                raw_map = json.loads(cfg.vendor_map_file.read_text(encoding="utf-8"))
-                cfg.vendor_map = {
+                raw_map = json.loads(map_path.read_text(encoding="utf-8"))
+                loaded = {
                     _normalize_key(k): str(v).strip()
                     for k, v in raw_map.items()
                     if not str(k).startswith("_") and str(v).strip()
                 }
+                cfg.vendor_map.update(loaded)
             except Exception as exc:
-                LOGGER.warning("Failed to load vendor map %s: %s", cfg.vendor_map_file, exc)
+                LOGGER.warning("Failed to load vendor map %s: %s", map_path, exc)
 
         # Load optional UI selector overrides
         if cfg.ui_selectors_file and cfg.ui_selectors_file.exists():
@@ -2760,10 +2770,26 @@ class CarsPlusDriver:
         self._set_combo(pickups_win, "category", self.config.pickup_category)
         self._set_combo(pickups_win, "purch_cons", self.config.pickup_purch_cons)
 
-        # Enter matched Account Key OR search by Dealer Name
+        # Enter matched Account Key directly (skipping Search popup) OR search by Dealer Name
         resolved_account_key = vehicle.account_key
         if resolved_account_key:
-            self._set_edit(pickups_win, "account_key", resolved_account_key, press_tab=True)
+            from pywinauto import keyboard as pwa_keyboard  # type: ignore[import-not-found]
+            from pywinauto import mouse as pwa_mouse  # type: ignore[import-not-found]
+
+            acct_ctrl = self._find_control(pickups_win, "account_key")
+            a_wrap = acct_ctrl.wrapper_object() if hasattr(acct_ctrl, "wrapper_object") else acct_ctrl
+            arect = a_wrap.rectangle()
+            LOGGER.info("Entering mapped Account Key '%s' directly on Pickups (skipping dealer search).", resolved_account_key)
+            # Click left edge of masked AfxOleControl42 ('▌_____________') so typing starts at position 0
+            pwa_mouse.click(button="left", coords=(arect.left + 8, (arect.top + arect.bottom) // 2))
+            self._pause(0.25)
+            pwa_keyboard.send_keys("{HOME}{DELETE 12}", pause=0.03)
+            self._pause(0.15)
+            pwa_keyboard.send_keys(_escape_send_keys(resolved_account_key), pause=0.06)
+            self._pause(0.3)
+            pwa_keyboard.send_keys("{TAB}", pause=0.05)
+            self._pause(0.8)
+            self._dismiss_info_popup_if_present("pickup_account_key")
         else:
             resolved_account_key = self._search_dealer_by_name(pickups_win, vehicle.vendor_name)
 
