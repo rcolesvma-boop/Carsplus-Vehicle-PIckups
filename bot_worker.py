@@ -2819,8 +2819,12 @@ class CarsPlusDriver:
                 pass
             return found
 
-        def _select_from_grid_dropdown(col_name: str, base_val: str, full_val: str) -> None:
-            """If CarsPlus opened a dropdown box for Model (or another lookup column), choose the matching item."""
+        def _select_from_grid_dropdown(col_name: str, base_val: str, full_val: str) -> bool:
+            """If CarsPlus opened a dropdown box for Model (or another lookup column), choose the matching item.
+
+            Returns True if selecting the dropdown item already advanced the grid cursor to the next column
+            (e.g. via {ENTER} on an ApexGrid/TDBDropDown popup), so the caller does not send an extra {TAB}.
+            """
             import ctypes
 
             popups = _find_visible_dropdown_popups()
@@ -2831,7 +2835,7 @@ class CarsPlusDriver:
             ]
             if not near_popups:
                 LOGGER.info("No separate dropdown popup HWND detected for column %s (using typed value %r).", col_name, base_val)
-                return
+                return False
 
             user32 = ctypes.windll.user32
             LB_GETCOUNT = 0x018B
@@ -2884,13 +2888,14 @@ class CarsPlusDriver:
                             click_x = l + max(10, (irc.left + irc.right) // 2)
                             click_y = t + max(6, (irc.top + irc.bottom) // 2)
                             pwa_mouse.click(button="left", coords=(click_x, click_y))
-                        else:
-                            pwa_keyboard.send_keys("{ENTER}", pause=0.05)
+                            self._pause(0.35)
+                            return False
+                        pwa_keyboard.send_keys("{ENTER}", pause=0.05)
                         self._pause(0.35)
-                        return
+                        return True
                 else:
-                    # ApexGrid / TDBDropDown / custom popup: press ENTER to select the highlighted item,
-                    # and if the popup stays visible, click its first item row directly.
+                    # ApexGrid / TDBDropDown / custom popup: {ENTER} both selects the highlighted item
+                    # AND advances the grid cursor into the next column (Style).
                     pwa_keyboard.send_keys("{ENTER}", pause=0.05)
                     self._pause(0.35)
                     if user32.IsWindowVisible(hwnd):
@@ -2904,7 +2909,10 @@ class CarsPlusDriver:
                         )
                         pwa_mouse.click(button="left", coords=(click_x, click_y))
                         self._pause(0.35)
-                    return
+                        return False
+                    LOGGER.info("Dropdown %s accepted via {ENTER} (cursor already advanced to next column).", col_name)
+                    return True
+            return False
 
         model_base, model_detail = _split_model_for_carsplus(vehicle.model)
         LOGGER.info(
@@ -2935,6 +2943,7 @@ class CarsPlusDriver:
         LOGGER.info("Populating Vehicle Details grid row 1 across %d columns: %s", len(self.config.pickup_grid_columns), self.config.pickup_grid_columns)
         for idx, col_name in enumerate(self.config.pickup_grid_columns):
             val = field_values.get(col_name, "")
+            already_advanced = False
             if col_name == "Model":
                 # Give CarsPlus a moment to load the Make-filtered Model dropdown box
                 self._pause(0.45)
@@ -2945,11 +2954,12 @@ class CarsPlusDriver:
                 pwa_keyboard.send_keys(_escape_send_keys(val), with_spaces=True, pause=0.05)
                 self._pause(0.45)
                 if col_name == "Model":
-                    _select_from_grid_dropdown("Model", model_base, vehicle.model)
+                    already_advanced = _select_from_grid_dropdown("Model", model_base, vehicle.model)
             # Press TAB after every column — including the final column (FixedPrice) —
-            # so Apex True DBGrid commits Row 1 and updates the bottom Total box.
-            pwa_keyboard.send_keys("{TAB}", pause=0.05)
-            self._pause(0.28)
+            # unless dropdown acceptance ({ENTER}) already moved to the next column.
+            if not already_advanced:
+                pwa_keyboard.send_keys("{TAB}", pause=0.05)
+                self._pause(0.28)
 
         self._pause(0.5)
 
@@ -2967,7 +2977,7 @@ class CarsPlusDriver:
                         raw_txt = (child.window_text() or "").strip()
                         bottom_ctrls.append((cls_name, raw_txt, str(crect)))
                         cleaned_num = raw_txt.replace(",", "").replace("$", "")
-                        if cleaned_num and re.fullmatch(r"\d+(?:\.\d{1,2})?", cleaned_num):
+                        if cleaned_num and re.fullmatch(r"(?:\d+(?:\.\d{1,2})?|\.\d{1,2})", cleaned_num):
                             return float(cleaned_num)
                     except Exception:
                         continue
