@@ -88,7 +88,7 @@ DEFAULT_UI_SELECTORS: Dict[str, Dict[str, Any]] = {
         "search_go_btn": {"title_re": r".*(?:&?Refresh|&?Find|&?Search|&?Go).*", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*", "found_index": 0},
         "search_results_list": {"class_name_re": r".*(?:TG60\.ApexGridOleDB32\.20|ApexGrid|Grid|ListView|ListBox).*", "found_index": 0},
         "tab_control": {"class_name": "SSTabCtlWndClass", "rel_y": 103, "rel_x": 9},
-        "vehicle_grid": {"class_name": "TG60.ApexGridOleDB32.20", "control_id": 1},
+        "vehicle_grid": {"class_name": "TG60.ApexGridOleDB32.20", "found_index": 0},
         "mta_no_field": {"title_re": r".*(?:MTA\s*No|Stock\s*No).*", "class_name_re": r".*(?:Edit|ThunderRT6TextBox|AfxOleControl42|Static).*"},
         "pickups_ok_btn": {"class_name": "ThunderRT6CommandButton", "title_re": r"^&?OK$", "control_id": 4},
         "pickups_cancel_btn": {"class_name": "ThunderRT6CommandButton", "title_re": r"^&?Cancel$", "control_id": 3},
@@ -96,7 +96,7 @@ DEFAULT_UI_SELECTORS: Dict[str, Dict[str, Any]] = {
         "batch_type": {"class_name": "ComboBox", "rel_y": 122, "rel_x": 23},
         "get_batch_btn": {"class_name": "ThunderRT6CommandButton", "title_re": r".*Get\s*Batch.*", "control_id": 5},
         "batch_no_field": {"class_name": "AfxOleControl42", "rel_y": 547, "rel_x": 29},
-        "batch_grid": {"class_name": "TG60.ApexGridOleDB32.20", "control_id": 1},
+        "batch_grid": {"class_name": "TG60.ApexGridOleDB32.20", "found_index": 0},
         "batch_ok_btn": {"class_name": "ThunderRT6CommandButton", "title_re": r"^&?OK$", "control_id": 13},
         "batch_cancel_btn": {"class_name": "ThunderRT6CommandButton", "title_re": r"^&?Cancel$", "control_id": 12},
         "process_reply_btn": {"title_re": r".*(?:Process|Sync|Import|Apply|OK).*", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*"},
@@ -2581,13 +2581,18 @@ class CarsPlusDriver:
 
         def _grid_onscreen() -> Optional[Any]:
             try:
-                grid = self._find_control(pickups_win, "vehicle_grid", timeout=1.5)
-                g_wrapper = grid.wrapper_object() if hasattr(grid, "wrapper_object") else grid
-                rel_x = g_wrapper.rectangle().left - frect.left
-                if rel_x >= -20:
-                    return grid
-            except Exception:
-                pass
+                cur_frect = parent_wrapper.rectangle()
+                for child in parent_wrapper.descendants(class_name="TG60.ApexGridOleDB32.20"):
+                    try:
+                        crect = child.rectangle()
+                        rel_x = crect.left - cur_frect.left
+                        LOGGER.debug("ApexGrid candidate rect=%s rel_x=%d visible=%s", crect, rel_x, child.is_visible())
+                        if rel_x >= -20 and crect.width() > 100:
+                            return child
+                    except Exception:
+                        continue
+            except Exception as exc:
+                LOGGER.debug("_grid_onscreen scan error: %s", exc)
             return None
 
         grid = _grid_onscreen()
