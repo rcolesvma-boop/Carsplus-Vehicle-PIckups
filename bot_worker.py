@@ -3367,7 +3367,18 @@ class CarsPlusDriver:
 
         # Click OK (ctrl_id=13 on Vehicle - PPSR - Create Batch) — CarsPlus creates the batch and launches browser
         self._find_control(batch_win, "batch_ok_btn").click_input()
-        self._pause(3.0)
+        self._pause(2.5)
+
+        # CarsPlus automatically launches the user's default browser to:
+        #   http://192.168.199.12/PPSR/PPSR-Batch.aspx?BatchNum=<BatchNo>
+        # Capture the authoritative BatchNum directly from that browser tab's address bar,
+        # and close the duplicate tab if Playwright is launching its own Chromium window.
+        browser_batch_no = self._capture_batch_no_from_browser(
+            timeout=12.0,
+            close_duplicate_tab=not bool(self.config.playwright_cdp_url),
+        )
+        if browser_batch_no:
+            batch_no = browser_batch_no
 
         if not batch_no:
             # Check confirmation popup or updated main window text for BatchNum
@@ -3379,8 +3390,155 @@ class CarsPlusDriver:
             except Exception:
                 pass
 
-        LOGGER.info("Created CarsPlus PPSR batch -> BatchNo=%s for VIN=%s", batch_no or "<from-browser>", vehicle.vin)
+        LOGGER.info("Created CarsPlus PPSR batch -> BatchNo=%s for VIN=%s", batch_no or "<not-captured>", vehicle.vin)
         return batch_no
+
+    @staticmethod
+    def _extract_batch_num_from_url(url: str) -> str:
+        """Extract numeric BatchNum from a PPSR-Batch.aspx URL (with or without scheme)."""
+        raw = (url or "").strip()
+        if not raw:
+            return ""
+        m = re.search(r"[?&]BatchNum=(\d+)", raw, re.IGNORECASE)
+        if m:
+            return m.group(1)
+        try:
+            parsed = urllib.parse.urlparse(raw if "://" in raw else f"http://{raw}")
+            qs = urllib.parse.parse_qs(parsed.query)
+            for k, vals in qs.items():
+                if k.lower() == "batchnum" and vals and vals[0].strip().isdigit():
+                    return vals[0].strip()
+        except Exception:
+            pass
+        return ""
+
+    def _capture_batch_no_from_browser(self, timeout: float = 12.0, close_duplicate_tab: bool = True) -> str:
+        """Read ?BatchNum=<N> from the browser window launched by CarsPlus after New PPSR Batch OK."""
+        try:
+            import ctypes
+            from ctypes import wintypes
+            from pywinauto import Desktop  # type: ignore[import-not-found]
+            from pywinauto import keyboard as pwa_keyboard  # type: ignore[import-not-found]
+        except Exception:
+            return ""
+
+        user32 = ctypes.windll.user32
+        WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        browser_classes = {"Chrome_WidgetWin_1", "IEFrame", "MozillaWindowClass"}
+
+        def _get_win_text(hwnd: int) -> str:
+            n = user32.GetWindowTextLengthW(hwnd)
+            if n <= 0:
+                return ""
+            buf = ctypes.create_unicode_buffer(n + 2)
+            user32.GetWindowTextW(hwnd, buf, n + 2)
+            return buf.value.strip()
+
+        def _find_ppsr_browser_windows() -> List[Tuple[int, str, str]]:
+            matches: List[Tuple[int, str, str]] = []
+
+            def _cb(hwnd: int, _lparam: int) -> bool:
+                if not user32.IsWindowVisible(hwnd):
+                    return True
+                cls_buf = ctypes.create_unicode_buffer(128)
+                user32.GetClassNameW(hwnd, cls_buf, 128)
+                cls = cls_buf.value
+                if cls not in browser_classes:
+                    return True
+                title = _get_win_text(hwnd)
+                t_up = title.upper()
+                if "PPSR" in t_up or "192.168.199.12" in t_up:
+                    matches.append((int(hwnd), cls, title))
+                return True
+
+            user32.EnumWindows(WNDENUMPROC(_cb), 0)
+            return matches
+
+        def _read_url_via_uia(hwnd: int) -> str:
+            try:
+                uia_win = Desktop(backend="uia").window(handle=hwnd)
+                for title_re in (r".*Address and search bar.*", r".*Address.*"):
+                    try:
+                        addr = uia_win.child_window(control_type="Edit", title_re=title_re, found_index=0)
+                        if addr.exists(timeout=1.5):
+                            val = ""
+                            try:
+                                val = addr.get_value() or ""
+                            except Exception:
+                                pass
+                            if not val:
+                                try:
+                                    val = addr.window_text() or ""
+                                except Exception:
+                                    pass
+                            if val:
+                                return val.strip()
+                    except Exception:
+                        continue
+            except Exception as exc:
+                LOGGER.debug("UIA browser address bar read failed for hwnd=%s: %s", hex(hwnd), exc)
+            return ""
+
+        def _read_url_via_clipboard(hwnd: int) -> str:
+            try:
+                import win32clipboard  # type: ignore[import-not-found]
+
+                user32.SetForegroundWindow(hwnd)
+                self._pause(0.35)
+                try:
+                    win32clipboard.OpenClipboard()
+                    win32clipboard.EmptyClipboard()
+                    win32clipboard.CloseClipboard()
+                except Exception:
+                    pass
+                pwa_keyboard.send_keys("^l", pause=0.05)
+                self._pause(0.25)
+                pwa_keyboard.send_keys("^c", pause=0.05)
+                self._pause(0.25)
+                win32clipboard.OpenClipboard()
+                try:
+                    data = win32clipboard.GetClipboardData(win32clipboard.CF_UNICODETEXT)
+                finally:
+                    win32clipboard.CloseClipboard()
+                return (data or "").strip()
+            except Exception as exc:
+                LOGGER.debug("Clipboard browser address bar read failed for hwnd=%s: %s", hex(hwnd), exc)
+                return ""
+
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            candidates = _find_ppsr_browser_windows()
+            for hwnd, cls, title in candidates:
+                url = _read_url_via_uia(hwnd)
+                batch_no = self._extract_batch_num_from_url(url)
+                if not batch_no:
+                    url = _read_url_via_clipboard(hwnd)
+                    batch_no = self._extract_batch_num_from_url(url)
+                if batch_no:
+                    LOGGER.info(
+                        "Captured BatchNum=%s from CarsPlus-launched browser window (%s / %r): %s",
+                        batch_no,
+                        cls,
+                        title,
+                        url,
+                    )
+                    if close_duplicate_tab:
+                        # Re-check active window title still references PPSR before closing only this tab
+                        cur_title = _get_win_text(hwnd)
+                        if "PPSR" in cur_title.upper() or "192.168.199.12" in cur_title.upper():
+                            try:
+                                user32.SetForegroundWindow(hwnd)
+                                self._pause(0.25)
+                                pwa_keyboard.send_keys("^w", pause=0.05)
+                                self._pause(0.4)
+                                LOGGER.info("Closed duplicate CarsPlus-launched PPSR browser tab so Playwright uses the single BatchNum=%s page.", batch_no)
+                            except Exception as exc:
+                                LOGGER.debug("Could not close duplicate PPSR browser tab: %s", exc)
+                    return batch_no
+            time.sleep(0.5)
+
+        LOGGER.warning("Timed out waiting for CarsPlus-launched PPSR Batch browser tab with ?BatchNum=...")
+        return ""
 
     # ------------------------------------------------------------------
     # Step 2c — Sync PPSR/REVS Reply back to CarsPlus
@@ -3591,6 +3749,12 @@ class PpsrPortalDriver:
                 wovr_status="CLEAR",
                 result_url=result_url,
                 evidence_path=None,
+            )
+
+        if not batch_no and not self.config.playwright_cdp_url:
+            raise PpsrPortalError(
+                "BatchNum was not captured from CarsPlus or its launched PPSR Batch browser tab; "
+                "refusing to open bare PPSR-Batch.aspx without ?BatchNum=<N>."
             )
 
         try:

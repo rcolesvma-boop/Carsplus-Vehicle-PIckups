@@ -608,3 +608,17 @@ def test_split_model_for_carsplus() -> None:
     assert bw._split_model_for_carsplus("RAV4") == ("RAV4", "")
     assert bw._split_model_for_carsplus("Santa Fe Highlander") == ("SANTA FE", "HIGHLANDER")
 
+
+def test_extract_batch_num_from_url_and_guard(tmp_path: Path) -> None:
+    extract = bw.CarsPlusDriver._extract_batch_num_from_url
+    assert extract("http://192.168.199.12/PPSR/PPSR-Batch.aspx?BatchNum=48089") == "48089"
+    assert extract("192.168.199.12/PPSR/PPSR-Batch.aspx?BatchNum=48089") == "48089"
+    assert extract("http://192.168.199.12/PPSR/PPSR-Batch.aspx?foo=1&batchnum=12345") == "12345"
+    assert extract("http://192.168.199.12/PPSR/PPSR-Batch.aspx") == ""
+
+    cfg = make_test_config(tmp_path, dry_run=False)
+    driver = bw.PpsrPortalDriver(cfg)
+    with pytest.raises(bw.PpsrPortalError, match="BatchNum"):
+        driver.submit_and_verify_batch("", "5TDZZ3FH00S217749")
+
+
