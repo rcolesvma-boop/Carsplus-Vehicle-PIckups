@@ -3296,13 +3296,19 @@ class CarsPlusDriver:
             re.compile(r"(?:MTA|Stock)\s*(?:No|Number|#)?\.?\s*[:=\-#]?\s*([A-Z0-9\-]{3,16})", re.IGNORECASE),
             re.compile(r"\b(\d{5,9})\b"),
         ]
+        main_hwnd = int(self._main_win.handle) if self._main_win is not None else 0
+        pickups_hwnd = int(pickups_win.handle) if hasattr(pickups_win, "handle") else 0
         # Check for confirmation dialog popup first
         deadline = time.monotonic() + 8.0
         while time.monotonic() < deadline:
             try:
                 dlg = self._app.top_window()
+                dlg_hwnd = int(dlg.handle)
+                if dlg_hwnd in (0, main_hwnd, pickups_hwnd):
+                    time.sleep(0.4)
+                    continue
                 dlg_text = self._read_window_all_text(dlg)
-                if dlg != self._main_win and dlg != pickups_win and dlg_text:
+                if dlg_text:
                     # Never capture a historical MTA No from a "processed before" warning
                     if "processed before" in dlg_text.lower() or "previous registration" in dlg_text.lower():
                         LOGGER.info("Dismissing prior-vehicle warning during save: %s", dlg_text)
@@ -3743,36 +3749,60 @@ class CarsPlusDriver:
         LOGGER.info("Opened CarsPlus payment window: %r (target MTA=%s, Rego=%s)", win_title, mta_no, vehicle.rego)
 
         # Always press ESC when a previous vehicle auto-populated ('Alter Payment Status - Change')
-        # so the form clears to 'Alter Payment Status - Select' (MTA Number = 0) ready for input.
+        # so the form clears to 'Alter Payment Status - Select' (MTA Number = 0 highlighted & focused).
+        pressed_esc = False
         if "SELECT" not in win_title.upper():
             LOGGER.info("Pressing {ESC} on %r to clear auto-populated vehicle into Select mode...", win_title)
             pwa_keyboard.send_keys("{ESC}", pause=0.05)
+            pressed_esc = True
             self._pause(0.7)
             win_title = (p_wrap.window_text() or "").strip()
             LOGGER.info("Window title after {ESC}: %r", win_title)
 
-        # Clear '0' in MTA Number (or Rego fallback), type our exact MTA number, and press TAB to load
+        # Enter our exact MTA Number (or Rego fallback) and press TAB to open 'Alter Payment Status - Change'.
         target_key = "payment_mta_search" if mta_no else "payment_rego_search"
         target_val = str(mta_no).strip() if mta_no else vehicle.rego.strip().upper()
-        search_ctrl = self._find_control(pay_win, target_key)
         LOGGER.info("Entering %s=%r on %r and pressing {TAB} to load vehicle...", target_key, target_val, win_title)
-        search_ctrl.click_input()
-        self._pause(0.3)
-        pwa_keyboard.send_keys("^a{BACKSPACE}{HOME}+{END}{BACKSPACE}", pause=0.03)
-        self._pause(0.15)
-        pwa_keyboard.send_keys(_escape_send_keys(target_val), pause=0.05)
-        self._pause(0.25)
-        pwa_keyboard.send_keys("{TAB}", pause=0.05)
+
+        if target_key == "payment_mta_search" and pressed_esc:
+            # Right after {ESC}, CarsPlus already focuses MTA Number with '0' highlighted in blue:
+            # typing digits directly replaces '0' cleanly without breaking ActiveX selection.
+            pwa_keyboard.send_keys(_escape_send_keys(target_val), pause=0.06)
+            self._pause(0.3)
+            pwa_keyboard.send_keys("{TAB}", pause=0.05)
+        else:
+            search_ctrl = self._find_control(pay_win, target_key)
+            s_wrap = search_ctrl.wrapper_object() if hasattr(search_ctrl, "wrapper_object") else search_ctrl
+            srect = s_wrap.rectangle()
+            from pywinauto import mouse as pwa_mouse  # type: ignore[import-not-found]
+
+            # Double-click near the left edge (where '0' sits in focused numeric AfxOleControl42)
+            pwa_mouse.double_click(button="left", coords=(srect.left + 8, (srect.top + srect.bottom) // 2))
+            self._pause(0.25)
+            pwa_keyboard.send_keys("{BACKSPACE}" + _escape_send_keys(target_val), pause=0.06)
+            self._pause(0.3)
+            pwa_keyboard.send_keys("{TAB}", pause=0.05)
+
         self._pause(1.8)
         self._dismiss_info_popup_if_present("alter_payment_load")
 
         # Verify the window transitioned from 'Alter Payment Status - Select' to 'Alter Payment Status - Change'
         win_title = (p_wrap.window_text() or "").strip()
         if "CHANGE" not in win_title.upper():
-            LOGGER.info("Window title still %r after {TAB}; sending {ENTER} to trigger lookup...", win_title)
-            pwa_keyboard.send_keys("{ENTER}", pause=0.05)
+            # Retry explicitly clicking the MTA/Rego box, backspacing any old digits, typing, and pressing TAB
+            LOGGER.info("Window title still %r after first lookup attempt; retrying explicit box click + Backspace...", win_title)
+            search_ctrl = self._find_control(pay_win, target_key)
+            s_wrap = search_ctrl.wrapper_object() if hasattr(search_ctrl, "wrapper_object") else search_ctrl
+            srect = s_wrap.rectangle()
+            from pywinauto import mouse as pwa_mouse  # type: ignore[import-not-found]
+
+            pwa_mouse.click(button="left", coords=(srect.right - 8, (srect.top + srect.bottom) // 2))
+            self._pause(0.25)
+            pwa_keyboard.send_keys("{BACKSPACE 10}" + _escape_send_keys(target_val), pause=0.06)
+            self._pause(0.3)
+            pwa_keyboard.send_keys("{TAB}", pause=0.05)
             self._pause(1.8)
-            self._dismiss_info_popup_if_present("alter_payment_load_enter")
+            self._dismiss_info_popup_if_present("alter_payment_load_retry")
             win_title = (p_wrap.window_text() or "").strip()
 
         if "CHANGE" not in win_title.upper():
@@ -4099,15 +4129,17 @@ class PpsrPortalDriver:
         """Extract (PPSR Status, WOVR Status, Stock No./MTA) for target_vin from PPSRBatchResult.aspx."""
         tables = page.locator("table")
         table_count = tables.count()
-        for t_idx in range(table_count):
+        # Scan innermost tables first so an outer ASP.NET layout <table> never shadows the inner GridView
+        for t_idx in reversed(range(table_count)):
             table = tables.nth(t_idx)
-            rows = table.locator("tr")
+            # Only inspect direct rows of this table (not rows belonging to nested child tables)
+            rows = table.locator(":scope > thead > tr, :scope > tbody > tr, :scope > tr")
             row_count = rows.count()
             if row_count < 2:
                 continue
 
-            # Determine header column indices from first row containing th or header-like text
-            header_cells = rows.nth(0).locator("th, td")
+            # Determine header column indices from first row
+            header_cells = rows.nth(0).locator(":scope > th, :scope > td")
             headers = [header_cells.nth(i).inner_text().strip().lower() for i in range(header_cells.count())]
             ppsr_col = next((i for i, h in enumerate(headers) if "ppsr" in h and "status" in h), None)
             if ppsr_col is None:
@@ -4120,14 +4152,16 @@ class PpsrPortalDriver:
                 row_text = row.inner_text()
                 if target_vin.upper() not in row_text.upper():
                     continue
-                cells = row.locator("td, th")
+                cells = row.locator(":scope > td, :scope > th")
                 cell_vals = [cells.nth(i).inner_text().strip() for i in range(cells.count())]
+                if len(cell_vals) < 3:
+                    continue
 
                 ppsr_status = cell_vals[ppsr_col] if (ppsr_col is not None and ppsr_col < len(cell_vals)) else ""
                 wovr_status = cell_vals[wovr_col] if (wovr_col is not None and wovr_col < len(cell_vals)) else ""
                 stock_no = cell_vals[stock_col] if (stock_col is not None and stock_col < len(cell_vals)) else ""
 
-                # Fallback pattern scan if headers weren't standard
+                # Fallback pattern scans if headers weren't standard
                 if not ppsr_status:
                     for val in cell_vals:
                         if val.upper() in {"CLEARED", "ENCUMBERED", "STOLEN", "WRITTEN OFF", "ERROR", "FAILED", "NOT CHECKED"}:
@@ -4138,6 +4172,8 @@ class PpsrPortalDriver:
                         if val.upper() in {"CLEAR", "WRITTEN OFF", "REPAIRABLE WRITE-OFF", "STATUTORY WRITE-OFF", "INSPECTED"}:
                             wovr_status = val
                             break
+                if not stock_no and cell_vals and re.fullmatch(r"\d{4,9}", cell_vals[0]):
+                    stock_no = cell_vals[0]
 
                 return ppsr_status.strip().upper(), wovr_status.strip().upper(), stock_no.strip()
 
@@ -4238,9 +4274,17 @@ class RpaWorker:
 
             # Step 2b: Submit & Verify Batch in PPSR-B2G Web Portal via Playwright
             ppsr_result = self.ppsr_portal.submit_and_verify_batch(batch_no, vehicle.vin)
-            if not booking.mta_no and ppsr_result.stock_no:
+            if ppsr_result.stock_no:
+                if booking.mta_no and booking.mta_no != ppsr_result.stock_no:
+                    LOGGER.info(
+                        "Updating MTA No from %r to authoritative PPSR Stock No=%r for VIN=%s",
+                        booking.mta_no,
+                        ppsr_result.stock_no,
+                        vehicle.vin,
+                    )
+                else:
+                    LOGGER.info("Captured MTA/Stock No=%s from PPSR portal result table for VIN=%s", ppsr_result.stock_no, vehicle.vin)
                 booking.mta_no = ppsr_result.stock_no
-                LOGGER.info("Captured MTA/Stock No=%s from PPSR portal result table for VIN=%s", booking.mta_no, vehicle.vin)
 
             # Step 2c: Sync PPSR/REVS reply back into CarsPlus
             self.carsplus.sync_ppsr_reply(ppsr_result.batch_no, vehicle, booking.mta_no)
