@@ -180,7 +180,7 @@ def _load_env_map(config_path: Path) -> Dict[str, str]:
     # Process environment variables override file values when explicitly set
     for k, v in os.environ.items():
         if k in merged or k.startswith(
-            ("DRY_RUN", "IMAP_", "SMTP_", "ALERT_", "LLM_", "CARSPLUS_", "UI_", "PICKUP_", "PPSR_", "PLAYWRIGHT_", "POLL_", "LOG_", "STATE_", "VENDOR_", "ALLOW_")
+            ("DRY_RUN", "EMAIL_", "IMAP_", "SMTP_", "ALERT_", "LLM_", "CARSPLUS_", "UI_", "PICKUP_", "PPSR_", "PLAYWRIGHT_", "POLL_", "LOG_", "STATE_", "VENDOR_", "ALLOW_")
         ):
             merged[k] = v
     return merged
@@ -193,6 +193,9 @@ class WorkerConfig:
     log_level: str = "INFO"
     log_dir: Path = Path("./logs")
     state_db_path: Path = Path("./data/rpa_state.db")
+
+    # Mail backend: "outlook_com" (Windows Outlook Desktop, no Basic Auth needed) or "imap"
+    email_backend: str = "imap"
 
     # IMAP
     imap_host: str = "outlook.office365.com"
@@ -270,6 +273,7 @@ class WorkerConfig:
             log_level=(get("LOG_LEVEL") or "INFO").upper(),
             log_dir=Path(get("LOG_DIR") or "./logs"),
             state_db_path=Path(get("STATE_DB_PATH") or "./data/rpa_state.db"),
+            email_backend=(get("EMAIL_BACKEND") or "imap").strip().lower(),
             imap_host=get("IMAP_HOST") or "outlook.office365.com",
             imap_port=int(get("IMAP_PORT") or 993),
             imap_use_ssl=_parse_bool(get("IMAP_USE_SSL"), True),
@@ -349,8 +353,10 @@ class WorkerConfig:
                         f"{field_name}='{addr}' contains potential typo domain '{typo}' "
                         f"(expected '{EXPECTED_DOMAIN}'). Verify mailbox spelling!"
                     )
-        if not self.imap_password or self.imap_password == "CHANGE_ME_APP_PASSWORD":
-            warnings.append("IMAP_PASSWORD is blank or still set to placeholder 'CHANGE_ME_APP_PASSWORD'.")
+        if self.email_backend == "imap" and (
+            not self.imap_password or self.imap_password in {"CHANGE_ME_APP_PASSWORD", "YOUR_MAILBOX_OR_APP_PASSWORD"}
+        ):
+            warnings.append("IMAP_PASSWORD is blank or still set to a placeholder.")
         if self.llm_enabled and not self.llm_api_key:
             warnings.append("LLM_ENABLED=true but LLM_API_KEY is empty; falling back to regex parser.")
         if not self.dry_run and sys.platform != "win32":
@@ -834,6 +840,205 @@ class SmtpAlerter:
                 server.login(self.config.smtp_user, self.config.smtp_password)
             server.sendmail(self.config.smtp_from, self.config.alert_email_to, msg.as_string())
         LOGGER.info("Sent alert email '%s' to %s", full_subject, ", ".join(self.config.alert_email_to))
+
+
+class OutlookComEmailMonitor:
+    """Polls unread emails directly from Classic Outlook Desktop via MAPI COM (no Basic Auth password needed)."""
+
+    OL_FOLDER_INBOX = 6
+    PR_INTERNET_MESSAGE_ID = "http://schemas.microsoft.com/mapi/proptag/0x1035001E"
+    PR_SMTP_ADDRESS = "http://schemas.microsoft.com/mapi/proptag/0x39FE001E"
+
+    def __init__(self, config: WorkerConfig) -> None:
+        self.config = config
+
+    def _get_namespace(self) -> Tuple[Any, Any]:
+        if sys.platform != "win32":
+            raise RpaError("EMAIL_BACKEND=outlook_com requires Windows with Classic Outlook installed.")
+        try:
+            import pythoncom  # type: ignore[import-not-found]
+            import win32com.client  # type: ignore[import-not-found]
+        except ImportError as exc:
+            raise RpaError("pywin32 is required for EMAIL_BACKEND=outlook_com.") from exc
+        pythoncom.CoInitialize()
+        outlook = win32com.client.Dispatch("Outlook.Application")
+        namespace = outlook.GetNamespace("MAPI")
+        return outlook, namespace
+
+    def _resolve_folder(self, namespace: Any) -> Any:
+        target_acct = (self.config.imap_user or "").strip().lower()
+        mailbox_name = (self.config.imap_mailbox or "INBOX").strip()
+        inbox = None
+
+        # 1. Look for a store matching IMAP_USER (e.g. test@valleyauctions.com.au)
+        available_stores: List[str] = []
+        if target_acct:
+            try:
+                for store in namespace.Stores:
+                    name = str(getattr(store, "DisplayName", "") or "")
+                    available_stores.append(name)
+                    if target_acct in name.lower():
+                        inbox = store.GetDefaultFolder(self.OL_FOLDER_INBOX)
+                        LOGGER.info("Connected to Outlook store '%s' Inbox.", name)
+                        break
+            except Exception as exc:
+                LOGGER.debug("Outlook Stores lookup error: %s", exc)
+
+        # 2. Try shared mailbox lookup via CreateRecipient + GetSharedDefaultFolder
+        if inbox is None and target_acct:
+            try:
+                recip = namespace.CreateRecipient(target_acct)
+                recip.Resolve()
+                if recip.Resolved:
+                    inbox = namespace.GetSharedDefaultFolder(recip, self.OL_FOLDER_INBOX)
+                    LOGGER.info("Connected to Outlook shared mailbox '%s' Inbox.", target_acct)
+            except Exception as exc:
+                LOGGER.debug("Outlook shared mailbox lookup failed for %s: %s", target_acct, exc)
+
+        # 3. Fallback to default Outlook Inbox with clear warning
+        if inbox is None:
+            LOGGER.warning(
+                "Could not find Outlook store/shared mailbox matching '%s' (available stores: %s). "
+                "Falling back to default Outlook Inbox.",
+                target_acct,
+                available_stores,
+            )
+            inbox = namespace.GetDefaultFolder(self.OL_FOLDER_INBOX)
+
+        if mailbox_name and mailbox_name.upper() != "INBOX":
+            for sub in inbox.Folders:
+                if str(sub.Name).strip().lower() == mailbox_name.lower():
+                    return sub
+            LOGGER.warning("Subfolder '%s' not found under Inbox; using Inbox.", mailbox_name)
+        return inbox
+
+    def _extract_sender(self, item: Any) -> str:
+        name = str(getattr(item, "SenderName", "") or "").strip()
+        addr = str(getattr(item, "SenderEmailAddress", "") or "").strip()
+        try:
+            if getattr(item, "SenderEmailType", "") == "EX" and getattr(item, "Sender", None) is not None:
+                ex_addr = item.Sender.PropertyAccessor.GetProperty(self.PR_SMTP_ADDRESS)
+                if ex_addr:
+                    addr = str(ex_addr).strip()
+        except Exception:
+            pass
+        if name and addr and name.lower() != addr.lower():
+            return f"{name} <{addr}>"
+        return addr or name
+
+    def fetch_unread(self) -> List[RawEmail]:
+        _, namespace = self._get_namespace()
+        folder = self._resolve_folder(namespace)
+        items = folder.Items.Restrict("[Unread] = True")
+        try:
+            items.Sort("[ReceivedTime]", False)
+        except Exception:
+            pass
+
+        results: List[RawEmail] = []
+        for item in list(items):
+            # Class 43 == olMail
+            if getattr(item, "Class", None) != 43:
+                continue
+            entry_id = str(getattr(item, "EntryID", "") or "")
+            subject = str(getattr(item, "Subject", "") or "").strip()
+            sender = self._extract_sender(item)
+            received = str(getattr(item, "ReceivedTime", "") or "")
+
+            message_id = ""
+            try:
+                message_id = str(item.PropertyAccessor.GetProperty(self.PR_INTERNET_MESSAGE_ID) or "").strip()
+            except Exception:
+                pass
+            if not message_id:
+                message_id = f"<outlook-{entry_id[:48]}@local>"
+
+            body_text = str(getattr(item, "Body", "") or "").strip()
+            if not body_text:
+                html_body = str(getattr(item, "HTMLBody", "") or "")
+                if html_body:
+                    body_text = _strip_html(html_body)
+
+            results.append(
+                RawEmail(
+                    uid=entry_id,
+                    message_id=message_id,
+                    sender=sender,
+                    subject=subject,
+                    date=received,
+                    body_text=body_text,
+                )
+            )
+        return results
+
+    def finalize_message(self, uid: str, target_folder: str = "") -> None:
+        if self.config.dry_run:
+            LOGGER.info("[DRY-RUN] Leaving Outlook item %s UNREAD (target_folder=%s)", uid[:24], target_folder or "none")
+            return
+        if not self.config.imap_mark_seen_on_process and not target_folder:
+            return
+        _, namespace = self._get_namespace()
+        item = namespace.GetItemFromID(uid)
+        if self.config.imap_mark_seen_on_process:
+            item.UnRead = False
+            item.Save()
+        if target_folder:
+            parent_folder = item.Parent
+            dest = None
+            for sub in parent_folder.Folders:
+                if str(sub.Name).strip().lower() == target_folder.lower():
+                    dest = sub
+                    break
+            if dest is not None:
+                item.Move(dest)
+            else:
+                LOGGER.warning("Outlook subfolder '%s' not found under '%s'; left in place.", target_folder, parent_folder.Name)
+
+
+class OutlookComAlerter:
+    """Sends manual-review and PPSR WITHHOLD alerts via Classic Outlook Desktop COM."""
+
+    def __init__(self, config: WorkerConfig) -> None:
+        self.config = config
+
+    def send_alert(self, subject: str, body: str) -> None:
+        full_subject = f"{ALERT_SUBJECT_PREFIX} {subject}"
+        if self.config.dry_run or not self.config.smtp_enabled:
+            LOGGER.warning(
+                "[DRY-RUN/ALERT-DISABLED] Outlook alert NOT sent.\n  To: %s\n  Subject: %s\n  Body:\n%s",
+                ", ".join(self.config.alert_email_to),
+                full_subject,
+                body,
+            )
+            return
+
+        if not self.config.alert_email_to:
+            LOGGER.warning("No ALERT_EMAIL_TO configured; skipping Outlook alert '%s'", full_subject)
+            return
+
+        import pythoncom  # type: ignore[import-not-found]
+        import win32com.client  # type: ignore[import-not-found]
+
+        pythoncom.CoInitialize()
+        outlook = win32com.client.Dispatch("Outlook.Application")
+        mail = outlook.CreateItem(0)  # olMailItem
+        mail.To = "; ".join(self.config.alert_email_to)
+        mail.Subject = full_subject
+        mail.Body = body
+
+        # Prefer sending from SMTP_FROM / IMAP_USER if present in Outlook accounts
+        wanted_from = (self.config.smtp_from or self.config.imap_user or "").strip().lower()
+        if wanted_from:
+            try:
+                for acct in outlook.Session.Accounts:
+                    if str(getattr(acct, "SmtpAddress", "") or "").strip().lower() == wanted_from:
+                        mail._oleobj_.Invoke(*(64209, 0, 8, 0, acct))  # SendUsingAccount
+                        break
+            except Exception:
+                pass
+
+        mail.Send()
+        LOGGER.info("Sent Outlook alert email '%s' to %s", full_subject, ", ".join(self.config.alert_email_to))
 
 
 # ------------------------------------------------------------------------------
@@ -2295,16 +2500,26 @@ class RpaWorker:
         self,
         config: WorkerConfig,
         store: Optional[StateStore] = None,
-        monitor: Optional[ImapEmailMonitor] = None,
-        alerter: Optional[SmtpAlerter] = None,
+        monitor: Optional[Any] = None,
+        alerter: Optional[Any] = None,
         parser: Optional[VehicleEmailParser] = None,
         carsplus: Optional[CarsPlusDriver] = None,
         ppsr_portal: Optional[PpsrPortalDriver] = None,
     ) -> None:
         self.config = config
         self.store = store or StateStore(config.state_db_path)
-        self.monitor = monitor or ImapEmailMonitor(config)
-        self.alerter = alerter or SmtpAlerter(config)
+        if monitor is not None:
+            self.monitor = monitor
+        elif config.email_backend == "outlook_com":
+            self.monitor = OutlookComEmailMonitor(config)
+        else:
+            self.monitor = ImapEmailMonitor(config)
+        if alerter is not None:
+            self.alerter = alerter
+        elif config.email_backend == "outlook_com":
+            self.alerter = OutlookComAlerter(config)
+        else:
+            self.alerter = SmtpAlerter(config)
         self.parser = parser or VehicleEmailParser(config)
         self.carsplus = carsplus or CarsPlusDriver(config)
         self.ppsr_portal = ppsr_portal or PpsrPortalDriver(config)

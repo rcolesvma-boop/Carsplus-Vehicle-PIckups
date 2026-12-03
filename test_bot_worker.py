@@ -81,6 +81,21 @@ def test_config_accepts_correct_domain(tmp_path: Path) -> None:
     assert not any("valleyauctins" in w for w in warnings)
 
 
+def test_outlook_com_backend_selection(tmp_path: Path) -> None:
+    env_file = tmp_path / "config.env"
+    env_file.write_text(
+        "EMAIL_BACKEND=outlook_com\nIMAP_USER=test@valleyauctions.com.au\nDRY_RUN=true\n",
+        encoding="utf-8",
+    )
+    cfg = bw.WorkerConfig.from_env_file(env_file)
+    assert cfg.email_backend == "outlook_com"
+    assert not any("IMAP_PASSWORD" in w for w in cfg.validate_and_warn())
+    cfg.state_db_path = tmp_path / "state.db"
+    worker = bw.RpaWorker(cfg)
+    assert isinstance(worker.monitor, bw.OutlookComEmailMonitor)
+    assert isinstance(worker.alerter, bw.OutlookComAlerter)
+
+
 # ------------------------------------------------------------------------------
 # 2. Email Classification & Field Extraction Tests
 # ------------------------------------------------------------------------------
