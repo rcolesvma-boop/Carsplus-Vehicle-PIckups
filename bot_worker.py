@@ -2542,14 +2542,17 @@ class CarsPlusDriver:
         from pywinauto import mouse as pwa_mouse  # type: ignore[import-not-found]
 
         # Focus ApexGrid and click Row 1, Column 1 (Rego):
-        # Measured on CarsPlus v3.43.1: 2-line column header is ~29px tall (0..29px),
-        # Row 1 spans ~29..45px (center = +37px), Row 2 spans ~45..60px.
+        # Measured on CarsPlus v3.43.1 (including 3D bevel + 2-line column header):
+        #   - Header spans ~0..37px (clicking +37 hits header!)
+        #   - Row 1 spans ~37..50px (dead center = +44px)
+        #   - Row 2 spans ~50..66px (clicking +52 hits Row 2!)
+        # Horizontally: row selector is ~39px, Rego column spans ~39..98px (center = +68px).
         try:
             g_wrapper.set_focus()
         except Exception:
             pass
-        first_cell_x = grect.left + 72
-        first_cell_y = grect.top + 37
+        first_cell_x = grect.left + 68
+        first_cell_y = grect.top + 44
         LOGGER.info(
             "Focusing Vehicle Details ApexGrid rect=%s -> clicking Row 1 Rego at (%d, %d)",
             grect,
@@ -2600,7 +2603,7 @@ class CarsPlusDriver:
             if focused_cls == "AfxOleControl42":
                 # Focus was still on a header OLE box; double-click Row 1 Rego and re-focus grid
                 g_wrapper.set_focus()
-                pwa_mouse.double_click(button="left", coords=(first_cell_x, grect.top + 38))
+                pwa_mouse.double_click(button="left", coords=(first_cell_x, grect.top + 44))
                 self._pause(0.45)
                 focused_hwnd, focused_cls = _get_remote_focus_class(g_wrapper.handle)
                 if focused_cls == "AfxOleControl42":
