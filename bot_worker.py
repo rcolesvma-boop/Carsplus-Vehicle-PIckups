@@ -83,10 +83,10 @@ DEFAULT_UI_SELECTORS: Dict[str, Dict[str, Any]] = {
         "account_key": {"class_name": "AfxOleControl42", "rel_y": 56, "rel_x": 91},
         "purch_cons": {"class_name": "ComboBox", "rel_y": 79, "rel_x": 516},
         "account_search_btn": {"title_re": r".*Search.*", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*"},
-        "search_find_by": {"class_name_re": r".*Combo.*"},
-        "search_text": {"class_name_re": r".*(?:Edit|ThunderRT6TextBox|AfxOleControl42).*"},
-        "search_go_btn": {"title_re": r".*(?:Find|Search|Go).*", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*"},
-        "search_results_list": {"class_name_re": r".*(?:TG60\.ApexGridOleDB32\.20|ApexGrid|Grid|ListView|ListBox).*"},
+        "search_find_by": {"class_name_re": r".*Combo.*", "found_index": 0},
+        "search_text": {"class_name_re": r"^(?:ThunderRT6TextBox|AfxOleControl42)$", "found_index": 0},
+        "search_go_btn": {"title_re": r".*(?:Find|Search|Go).*", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*", "found_index": 0},
+        "search_results_list": {"class_name_re": r".*(?:TG60\.ApexGridOleDB32\.20|ApexGrid|Grid|ListView|ListBox).*", "found_index": 0},
         "tab_control": {"class_name": "SSTabCtlWndClass", "rel_y": 103, "rel_x": 9},
         "vehicle_grid": {"class_name": "TG60.ApexGridOleDB32.20", "control_id": 1},
         "mta_no_field": {"title_re": r".*(?:MTA\s*No|Stock\s*No).*", "class_name_re": r".*(?:Edit|ThunderRT6TextBox|AfxOleControl42|Static).*"},
@@ -591,7 +591,7 @@ class StateStore:
             conn.execute("CREATE INDEX IF NOT EXISTS idx_processed_vin ON processed_emails (vin)")
 
     def is_email_processed(self, message_id: str, include_dry_run: bool = False) -> bool:
-        query = "SELECT 1 FROM processed_emails WHERE message_id = ?"
+        query = "SELECT 1 FROM processed_emails WHERE message_id = ? AND state != 'ERROR'"
         if not include_dry_run:
             query += " AND dry_run = 0"
         with self._connect() as conn:
@@ -2544,40 +2544,35 @@ class CarsPlusDriver:
         if not vendor_name:
             raise DealerNotFoundError("Cannot search CarsPlus dealer: vendor_name is empty.")
         LOGGER.info("Account Key not provided; searching CarsPlus Search -> Find By: Dealers by Name for '%s'", vendor_name)
+        acct_ctrl = self._find_control(pickups_win, "account_key")
         try:
-            self._find_control(pickups_win, "account_search_btn", timeout=5.0).click_input()
+            acct_ctrl.click_input()
         except Exception:
-            # Classic CarsPlus lookup shortcut fallback
-            self._find_control(pickups_win, "account_key").set_focus()
-            pickups_win.type_keys("{F2}")
+            acct_ctrl.set_focus()
+        self._pause(0.3)
+        pickups_win.type_keys("{F2}")
         self._pause()
 
         search_win = self._wait_window("search_window")
         self._set_combo(search_win, "search_find_by", "Dealers by Name")
-        self._set_edit(search_win, "search_text", vendor_name, press_tab=False)
+        self._set_edit(search_win, "search_text", vendor_name, press_tab=False, press_enter=True)
 
         try:
-            self._find_control(search_win, "search_go_btn", timeout=4.0).click_input()
-        except Exception:
-            search_win.type_keys("{ENTER}")
-        self._pause(1.5)
-
-        results_text = self._read_window_all_text(search_win)
-        if _normalize_key(vendor_name.split()[0]) not in _normalize_key(results_text):
-            try:
-                self._find_control(search_win, "cancel_btn", timeout=3.0).click_input()
-            except Exception:
-                search_win.type_keys("{ESC}")
-            raise DealerNotFoundError(f"Dealer '{vendor_name}' not found in CarsPlus 'Dealers by Name' search.")
-
-        # Select first result row and confirm
-        try:
-            results_ctrl = self._find_control(search_win, "search_results_list", timeout=4.0)
-            results_ctrl.set_focus()
-            results_ctrl.type_keys("{ENTER}")
+            self._find_control(search_win, "search_go_btn", timeout=1.5).click_input()
         except Exception:
             pass
-        self._pause(0.5)
+        self._pause(1.5)
+
+        # Select first result row in ApexGrid / list and confirm
+        try:
+            results_ctrl = self._find_control(search_win, "search_results_list", timeout=4.0)
+            r_wrapper = results_ctrl.wrapper_object() if hasattr(results_ctrl, "wrapper_object") else results_ctrl
+            r_wrapper.click_input(coords=(40, 36))
+            self._pause(0.4)
+            r_wrapper.type_keys("{ENTER}")
+        except Exception:
+            pass
+        self._pause(0.6)
         try:
             if search_win.exists(timeout=1.0):
                 self._find_control(search_win, "ok_btn", timeout=3.0).click_input()
@@ -2587,7 +2582,14 @@ class CarsPlusDriver:
 
         account_key = self._read_control_text(pickups_win, "account_key")
         if not account_key:
+            # Close Search if it remained open because no dealer matched
+            try:
+                if search_win.exists(timeout=0.5):
+                    self._find_control(search_win, "cancel_btn", timeout=2.0).click_input()
+            except Exception:
+                pass
             raise DealerNotFoundError(f"CarsPlus dealer search completed for '{vendor_name}' but Account Key remained empty.")
+        LOGGER.info("Matched dealer '%s' -> CarsPlus Account Key '%s'", vendor_name, account_key)
         return account_key
 
     def _capture_mta_after_save(self, pre_ok_mta: str, pickups_win: Any) -> Tuple[str, str]:
