@@ -2939,9 +2939,9 @@ class CarsPlusDriver:
                 # Give CarsPlus a moment to load the Make-filtered Model dropdown box
                 self._pause(0.45)
             if val:
-                # Clear any pre-padded spaces / existing text so typing always starts at index 0
-                pwa_keyboard.send_keys("{HOME}+{END}{BACKSPACE}", pause=0.03)
-                self._pause(0.15)
+                # NOTE: Never send {HOME}/{END} in Apex True DBGrid cell-navigation mode —
+                # {HOME} jumps back to column 1 (Rego) and {END} jumps to the last column!
+                # Single-clicking the cell or tabbing into it selects the whole cell so typing replaces it cleanly.
                 pwa_keyboard.send_keys(_escape_send_keys(val), with_spaces=True, pause=0.05)
                 self._pause(0.45)
                 if col_name == "Model":
