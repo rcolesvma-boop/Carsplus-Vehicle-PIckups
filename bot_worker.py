@@ -110,8 +110,8 @@ DEFAULT_UI_SELECTORS: Dict[str, Dict[str, Any]] = {
         "stat_dec_status": {"class_name": "ComboBox", "rel_y": 186, "rel_x": 413},
         "dispute_status": {"class_name": "ComboBox", "rel_y": 211, "rel_x": 413},
         "ppsr_status_field": {"class_name": "ComboBox", "rel_y": 235, "rel_x": 413},
-        "payment_status_field": {"class_name": "AfxOleControl42", "rel_y": 111, "rel_x": 395},
-        "payment_status_alt_field": {"class_name": "ThunderRT6TextBox", "control_id": 3, "rel_y": 160, "rel_x": 558},
+        "payment_status_field": {"class_name_re": r".*(?:AfxOleControl42|ThunderRT6TextBox|Edit|Static).*", "rel_y": 320, "rel_x": 175},
+        "payment_status_alt_field": {"class_name": "ThunderRT6TextBox", "rel_y": 320, "rel_x": 175},
         "update_btn": {"class_name": "ThunderRT6CommandButton", "title_re": r"^&?Update$", "control_id": 4},
         "payment_ok_btn": {"class_name": "ThunderRT6CommandButton", "title_re": r"^&?OK$", "control_id": 9},
         "payment_cancel_btn": {"class_name": "ThunderRT6CommandButton", "title_re": r"^&?Cancel$", "control_id": 8},
@@ -466,6 +466,7 @@ class VehicleIntake:
     colour: str = ""
     price: str = ""
     extraction_source: str = "regex"
+    has_tax_invoice: bool = False
 
     def missing_mandatory_fields(self, allow_dealer_name_search: bool = True) -> List[str]:
         missing: List[str] = []
@@ -492,6 +493,7 @@ class VehicleIntake:
             "colour": self.colour,
             "price": self.price,
             "extraction_source": self.extraction_source,
+            "has_tax_invoice": "YES" if self.has_tax_invoice else "NO",
         }
 
 
@@ -1957,6 +1959,21 @@ class VehicleEmailParser:
                     style = known_style
                     break
 
+        # Determine whether vehicle details came from an attached Tax Invoice / PDF document
+        # rather than just the plain body of an email.
+        has_tax_invoice = False
+        att_split_re = re.compile(r"(?:---\s*PDF\s*ATTACHMENT:|---\s*ATTACHMENT\s*---|\[PDF:)", re.IGNORECASE)
+        att_match = att_split_re.search(raw_email.body_text or "")
+        if att_match:
+            att_section = (raw_email.body_text or "")[att_match.start() :]
+            att_low = att_section.lower()
+            has_invoice_signal = any(
+                kw in att_low for kw in ("tax invoice", "invoice", "balance owing", "total gst", "abn")
+            )
+            vin_in_att = bool(vin and vin.upper() in re.sub(r"[\s\-]", "", att_section).upper())
+            if has_invoice_signal or vin_in_att:
+                has_tax_invoice = True
+
         return VehicleIntake(
             vendor_name=vendor_name,
             account_key=account_key,
@@ -1969,6 +1986,7 @@ class VehicleEmailParser:
             colour=colour,
             price=price,
             extraction_source="regex",
+            has_tax_invoice=has_tax_invoice,
         )
 
     def _extract_llm(self, raw_email: RawEmail) -> VehicleIntake:
@@ -2035,6 +2053,7 @@ class VehicleEmailParser:
             colour=primary.colour or fallback.colour,
             price=primary.price or fallback.price,
             extraction_source="llm+regex",
+            has_tax_invoice=primary.has_tax_invoice or fallback.has_tax_invoice,
         )
 
     def _resolve_vendor_map(self, intake: VehicleIntake) -> None:
@@ -3574,45 +3593,8 @@ class CarsPlusDriver:
                 self._menu_or_hotkey("Daily Jobs->PPSR - WOVR->Process REVS Reply")
             reply_win = self._wait_window("ppsr_reply_window")
 
-        # If Batch No. field is present and doesn't already show our batch_no, enter it
-        if batch_no:
-            try:
-                r_wrap = reply_win.wrapper_object() if hasattr(reply_win, "wrapper_object") else reply_win
-                rrect = r_wrap.rectangle()
-                # Batch No. is the leftmost top edit/OLE box (rel_y ~ 20..80, smallest rel_x)
-                top_edits = []
-                for child in r_wrap.descendants():
-                    try:
-                        cls = child.class_name() or ""
-                        if cls not in ("AfxOleControl42", "ThunderRT6TextBox", "Edit"):
-                            continue
-                        crect = child.rectangle()
-                        rel_y = crect.top - rrect.top
-                        rel_x = crect.left - rrect.left
-                        if 15 <= rel_y <= 90 and rel_x >= 0:
-                            top_edits.append((rel_x, rel_y, child))
-                    except Exception:
-                        continue
-                top_edits.sort(key=lambda item: item[0])
-                if top_edits:
-                    batch_ctrl = top_edits[0][2]
-                    cur_batch = (batch_ctrl.window_text() or "").strip()
-                    if not cur_batch:
-                        cur_batch = self._read_ole_via_clipboard(batch_ctrl).strip()
-                    if cur_batch != str(batch_no).strip():
-                        LOGGER.info("Setting PPSR - Batch Details Batch No. from %r to %r", cur_batch, batch_no)
-                        from pywinauto import keyboard as pwa_keyboard  # type: ignore[import-not-found]
-
-                        batch_ctrl.click_input()
-                        self._pause(0.25)
-                        pwa_keyboard.send_keys("^a{BACKSPACE}", pause=0.04)
-                        pwa_keyboard.send_keys(_escape_send_keys(str(batch_no)), pause=0.05)
-                        pwa_keyboard.send_keys("{TAB}", pause=0.05)
-                        self._pause(0.4)
-            except Exception as exc:
-                LOGGER.debug("Could not verify/set Batch No. on PPSR - Batch Details: %s", exc)
-
-        # Click &Refresh until the PDF certificate loads (Print Certificates button becomes enabled)
+        # Batch No. is already populated on 'PPSR - Batch Details' — do NOT overwrite it;
+        # simply click &Refresh on the bottom right corner until Print Certificates becomes enabled.
         refresh_btn = None
         for btn_key in ("ppsr_refresh_btn", "process_reply_btn"):
             try:
@@ -3667,41 +3649,72 @@ class CarsPlusDriver:
     # ------------------------------------------------------------------
 
     def _read_payment_status(self, change_win: Any) -> str:
-        """Read Payment Status (WITHHOLD / OK TO PAY) from Alter Payment Status - Change."""
+        """Read Payment Status (WITHHOLD / OK TO PAY / PAID) from bottom-left of Alter Payment Status - Change."""
+        known_statuses = ("OK TO PAY", "WITHHOLD", "PAID")
+
+        # 1) Direct scan of controls in the bottom-left 'Payment Status' band (rel_y ~ 290..355, rel_x ~ 100..380)
+        try:
+            w_wrap = change_win.wrapper_object() if hasattr(change_win, "wrapper_object") else change_win
+            wrect = w_wrap.rectangle()
+            bottom_candidates = []
+            for child in w_wrap.descendants():
+                try:
+                    crect = child.rectangle()
+                    rel_y = crect.top - wrect.top
+                    rel_x = crect.left - wrect.left
+                    if not (285 <= rel_y <= 360 and 90 <= rel_x <= 390):
+                        continue
+                    cls = child.class_name() or ""
+                    txt = (child.window_text() or "").strip()
+                    if not txt and cls in ("AfxOleControl42", "ThunderRT6TextBox", "Edit"):
+                        txt = self._read_ole_via_clipboard(child).strip()
+                    bottom_candidates.append((cls, rel_y, rel_x, txt))
+                    up = txt.upper()
+                    for st in known_statuses:
+                        if st in up:
+                            return txt
+                except Exception:
+                    continue
+            if bottom_candidates:
+                LOGGER.debug("Alter Payment Status bottom-left controls: %s", bottom_candidates)
+        except Exception:
+            pass
+
+        # 2) Selector fallback
         for key in ("payment_status_field", "payment_status_alt_field"):
             try:
                 val = self._read_control_text(change_win, key)
                 upper = val.upper()
-                if "OK TO PAY" in upper or "WITHHOLD" in upper:
-                    return val.strip()
+                for st in known_statuses:
+                    if st in upper:
+                        return val.strip()
             except Exception:
                 continue
-        # Fallback: scan all visible controls on the form for WITHHOLD / OK TO PAY
+
+        # 3) Whole-window text fallback
         all_text = self._read_window_all_text(change_win).upper()
-        if "OK TO PAY" in all_text:
-            return "OK TO PAY"
-        if "WITHHOLD" in all_text:
-            return "WITHHOLD"
-        try:
-            return self._read_control_text(change_win, "payment_status_field")
-        except Exception:
-            return ""
+        for st in known_statuses:
+            if st in all_text:
+                return st
+        return ""
 
     def alter_payment_status_to_ok(self, vehicle: VehicleIntake, mta_no: str) -> PaymentCheckStatus:
+        desired_tax_invoice = "YES" if vehicle.has_tax_invoice else "NO"
         if self.config.dry_run:
             LOGGER.info(
                 "[DRY-RUN][Step 3] Daily Jobs > Payments > Alter Payment Status: "
-                "Search MTA=%s (fallback Rego=%s) -> verify Tax Invoice=YES, Stat Dec=YES, Dispute=NO, PPSR=CLEARED "
-                "-> click Update -> confirm WITHHOLD -> OK TO PAY -> click OK",
+                "Search MTA=%s (fallback Rego=%s) -> set Tax Invoice=%s, Stat Dec=YES, Dispute=NO -> "
+                "verify PPSR=CLEARED -> click Update -> confirm WITHHOLD -> OK TO PAY -> click OK",
                 mta_no,
                 vehicle.rego,
+                desired_tax_invoice,
             )
             return PaymentCheckStatus(
-                tax_invoice_received="YES",
+                tax_invoice_received=desired_tax_invoice,
                 stat_dec_received="YES",
                 dispute="NO",
                 ppsr_status="CLEARED",
-                payment_status="OK TO PAY",
+                payment_status="OK TO PAY" if vehicle.has_tax_invoice else "WITHHOLD",
             )
 
         if not mta_no and not vehicle.rego:
@@ -3728,7 +3741,7 @@ class CarsPlusDriver:
             self._pause(1.5)
             change_win = self._wait_window("alter_payment_change_window")
 
-        # If Alter Payment Status - Change opened directly without a loaded record (MTA No == 0/blank), enter MTA/Rego
+        # If Alter Payment Status - Change opened directly without our vehicle loaded, enter MTA/Rego + TAB
         current_mta = ""
         try:
             current_mta = self._read_control_text(change_win, "payment_mta_search").strip()
@@ -3736,10 +3749,27 @@ class CarsPlusDriver:
             pass
         if not current_mta or current_mta == "0" or (mta_no and current_mta != mta_no):
             if mta_no:
-                self._set_edit(change_win, "payment_mta_search", mta_no, press_tab=True, press_enter=True)
+                self._set_edit(change_win, "payment_mta_search", mta_no, press_tab=True, press_enter=False)
             else:
-                self._set_edit(change_win, "payment_rego_search", vehicle.rego, press_tab=True, press_enter=True)
+                self._set_edit(change_win, "payment_rego_search", vehicle.rego, press_tab=True, press_enter=False)
             self._pause(1.8)
+            self._dismiss_info_popup_if_present("alter_payment_load")
+
+        # Set the Update status dropdowns per Valley Motor Auctions rules:
+        #   - Tax Invoice \ Statutory Documents Received: YES if vehicle details came from an invoice, NO if email body only
+        #   - Stat Dec Received: always YES
+        #   - Dispute: always NO
+        #   - PPSR Status: DO NOT overwrite (must already be CLEARED from CarsPlus PPSR sync)
+        LOGGER.info(
+            "Setting Alter Payment Status dropdowns for MTA=%s: TaxInvoice=%s (has_tax_invoice=%s), StatDec=YES, Dispute=NO",
+            mta_no,
+            desired_tax_invoice,
+            vehicle.has_tax_invoice,
+        )
+        self._set_combo(change_win, "tax_invoice_status", desired_tax_invoice)
+        self._set_combo(change_win, "stat_dec_status", "YES")
+        self._set_combo(change_win, "dispute_status", "NO")
+        self._pause(0.4)
 
         status = PaymentCheckStatus(
             tax_invoice_received=self._read_control_text(change_win, "tax_invoice_status"),
@@ -3767,18 +3797,19 @@ class CarsPlusDriver:
         # All compliance checks passed -> click Update (ctrl_id=4)
         self._find_control(change_win, "update_btn").click_input()
         self._pause(1.5)
+        self._dismiss_info_popup_if_present("alter_payment_update")
 
         # Poll until Payment Status changes from WITHHOLD to OK TO PAY
         deadline = time.monotonic() + self.config.ui_timeout_seconds
         updated_payment_status = status.payment_status
         while time.monotonic() < deadline:
             updated_payment_status = self._read_payment_status(change_win)
-            if updated_payment_status.strip().upper() == "OK TO PAY":
+            if updated_payment_status.strip().upper() in ("OK TO PAY", "PAID"):
                 break
             time.sleep(0.5)
 
         status.payment_status = updated_payment_status
-        if updated_payment_status.strip().upper() != "OK TO PAY":
+        if updated_payment_status.strip().upper() not in ("OK TO PAY", "PAID"):
             try:
                 self._find_control(change_win, "payment_cancel_btn", timeout=3.0).click_input()
             except Exception:
@@ -3790,7 +3821,8 @@ class CarsPlusDriver:
 
         self._find_control(change_win, "payment_ok_btn").click_input()
         self._pause(1.5)
-        LOGGER.info("Updated Payment Status to OK TO PAY for MTA=%s / VIN=%s", mta_no, vehicle.vin)
+        self._dismiss_info_popup_if_present("alter_payment_ok")
+        LOGGER.info("Updated Payment Status to %s for MTA=%s / VIN=%s", updated_payment_status, mta_no, vehicle.vin)
         return status
 
 

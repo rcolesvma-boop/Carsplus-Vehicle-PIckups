@@ -345,7 +345,17 @@ def _sample_valid_email(msg_id: str = "<valid-001@example.com>") -> bw.RawEmail:
 def test_dry_run_end_to_end(tmp_path: Path) -> None:
     cfg = make_test_config(tmp_path, dry_run=True)
     worker = bw.RpaWorker(config=cfg)
-    outcome = worker.process_email(_sample_valid_email("<dryrun-001@example.com>"))
+
+    # 1) Plain email body (no invoice attachment) -> Tax Invoice = NO -> WITHHELD_COMPLIANCE_REVIEW
+    body_outcome = worker.process_email(_sample_valid_email("<dryrun-body-001@example.com>"))
+    assert body_outcome.state == "WITHHELD_COMPLIANCE_REVIEW"
+    assert body_outcome.payment is not None and body_outcome.payment.tax_invoice_received == "NO"
+    assert body_outcome.payment.payment_status == "WITHHOLD"
+
+    # 2) Email with attached PDF Tax Invoice -> Tax Invoice = YES -> APPROVED_OK_TO_PAY
+    inv_email = _sample_valid_email("<dryrun-inv-001@example.com>")
+    inv_email.body_text = "--- PDF ATTACHMENT: Tax Invoice 1234.pdf ---\nTAX INVOICE\n" + inv_email.body_text
+    outcome = worker.process_email(inv_email)
     assert outcome.state == "APPROVED_OK_TO_PAY"
     assert outcome.booking is not None and outcome.booking.mta_no.startswith("DRY-MTA-")
     assert outcome.ppsr is not None and outcome.ppsr.is_cleared is True
@@ -707,6 +717,36 @@ def test_playwright_retrieve_certificates_loop_and_stock_no(tmp_path: Path) -> N
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_has_tax_invoice_detection(tmp_path: Path) -> None:
+    cfg = make_test_config(tmp_path, dry_run=True)
+    parser = bw.VehicleEmailParser(cfg)
+
+    # Plain email body without attachment -> has_tax_invoice must be False
+    body_only = _sample_valid_email("<body-only@example.com>")
+    parsed_body = parser.extract(body_only)
+    assert parsed_body.has_tax_invoice is False
+
+    # Email with attached PDF Tax Invoice -> has_tax_invoice must be True
+    with_invoice = bw.RawEmail(
+        uid="500",
+        message_id="<pdf-inv@example.com>",
+        sender="Titles <titles@valleyauctions.com.au>",
+        subject="Fw: Used Vehicle Invoice - 968240",
+        date="Thu, 03 Dec 2026 15:00:00 +1100",
+        body_text=(
+            "--- PDF ATTACHMENT: Used Vehicle Invoice - 968240.PDF ---\n"
+            "TAX INVOICE\n"
+            "Tony Leahey Motor Group\n"
+            "5TDZZ3FH00S217749EXS29M 01/08/2017\n"
+            "TOYOTA Kluger GXL Wagon Silver\n"
+            "Balance Owing: $10,000.00\n"
+        ),
+    )
+    parsed_inv = parser.extract(with_invoice)
+    assert parsed_inv.has_tax_invoice is True
+
 
 
 
