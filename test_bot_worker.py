@@ -913,6 +913,52 @@ def test_carsplus_workflow_modular_steps_dry_run(tmp_path: Path) -> None:
     assert encumbered_payment.payment_status == "WITHHOLD"
 
 
+def test_parse_vehicle_exists_popup() -> None:
+    exists_msg = (
+        "carsplus(v3.43.1) - Vehicle Exists: "
+        "Vehicle: CN30BP\nAlready exists on the system.\n\nMTA No: 281826\n\nStatus: COLLECT"
+    )
+    parsed = bw.CarsPlusDriver._parse_vehicle_exists_popup(exists_msg)
+    assert parsed == ("281826", "COLLECT")
+
+    # Historical previously-sold vehicle notice must NOT be treated as active Vehicle Exists
+    prior_msg = "carsplus(v3.43.1): This vehicle has been processed before with MTA No. 281794- Previous registration EXS29M"
+    assert bw.CarsPlusDriver._parse_vehicle_exists_popup(prior_msg) is None
+
+
+def test_live_workflow_stops_on_duplicate_vehicle_exists_warning(tmp_path: Path) -> None:
+    cfg = make_test_config(tmp_path, dry_run=False)
+    raw = _sample_valid_email("<dup-vehicle-exists@example.com>")
+    monitor = MagicMock()
+    alerter = MagicMock()
+    carsplus = MagicMock()
+    portal = MagicMock()
+
+    carsplus.book_pickup.side_effect = bw.DuplicateVehicleError(
+        "Vehicle CN30BP already exists in CarsPlus (MTA No: 281826, Status: COLLECT).",
+        existing_mta="281826",
+        existing_status="COLLECT",
+    )
+
+    worker = bw.RpaWorker(
+        config=cfg,
+        monitor=monitor,
+        alerter=alerter,
+        carsplus=carsplus,
+        ppsr_portal=portal,
+    )
+    outcome = worker.process_email(raw)
+    assert outcome.state == "SKIPPED_ALREADY_IN_CARSPLUS"
+    assert outcome.booking is not None and outcome.booking.mta_no == "281826"
+    carsplus.create_ppsr_batch.assert_not_called()
+    portal.submit_and_verify_batch.assert_not_called()
+    carsplus.sync_ppsr_reply.assert_not_called()
+    carsplus.alter_payment_status_to_ok.assert_not_called()
+    alerter.send_alert.assert_called_once()
+    assert "Already in CarsPlus" in alerter.send_alert.call_args.kwargs["subject"]
+    monitor.finalize_message.assert_called_once_with(raw.uid, target_folder=cfg.imap_manual_review_folder)
+
+
 
 
 

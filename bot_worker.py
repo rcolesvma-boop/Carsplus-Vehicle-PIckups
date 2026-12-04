@@ -139,6 +139,15 @@ class UiAutomationError(RpaError):
     """Raised when a CarsPlus Win32 UI interaction fails."""
 
 
+class DuplicateVehicleError(RpaError):
+    """Raised when CarsPlus warns that the vehicle already exists on the system."""
+
+    def __init__(self, message: str, existing_mta: str = "", existing_status: str = "") -> None:
+        super().__init__(message)
+        self.existing_mta = existing_mta
+        self.existing_status = existing_status
+
+
 class PpsrPortalError(RpaError):
     """Raised when the PPSR-B2G web portal workflow fails."""
 
@@ -3241,14 +3250,49 @@ class CarsPlusDriver:
                 _ensure_carsplus_foreground()
                 pwa_keyboard.send_keys("{TAB}", pause=0.05)
                 self._pause(0.45 if col_name in ("Rego", "VIN") else 0.28)
-            # CarsPlus pops up a '#32770' OK-only prompt (e.g. "This vehicle has been processed
-            # before with MTA No. 281794- Previous registration EXS29M") when tabbing off Rego/VIN.
-            # Click OK immediately and continue populating the remaining columns.
-            if self._dismiss_info_popup_if_present(f"grid_{col_name}"):
+            # CarsPlus pops up a '#32770' prompt when tabbing off Rego/VIN:
+            #   - "Vehicle Exists / Already exists on the system" -> STOP immediately (already in CarsPlus!)
+            #   - "This vehicle has been processed before with MTA No. ..." -> historical sale, OK to continue.
+            popup_msg = self._dismiss_info_popup_if_present(f"grid_{col_name}")
+            if popup_msg:
+                exists_info = self._parse_vehicle_exists_popup(popup_msg)
+                if exists_info is not None:
+                    existing_mta, existing_status = exists_info
+                    LOGGER.warning(
+                        "STOPPING pickup for Rego=%s / VIN=%s: CarsPlus reported vehicle already exists "
+                        "(MTA=%s, Status=%s): %s",
+                        vehicle.rego,
+                        vehicle.vin,
+                        existing_mta or "<unknown>",
+                        existing_status or "<unknown>",
+                        popup_msg,
+                    )
+                    self._cancel_pickups_cleanly(pickups_win)
+                    raise DuplicateVehicleError(
+                        message=(
+                            f"Vehicle {vehicle.rego or vehicle.vin} already exists in CarsPlus "
+                            f"(MTA No: {existing_mta or 'unknown'}, Status: {existing_status or 'unknown'})."
+                        ),
+                        existing_mta=existing_mta,
+                        existing_status=existing_status,
+                    )
                 self._pause(0.35)
 
         self._pause(0.5)
-        self._dismiss_info_popup_if_present("grid_post_commit")
+        post_popup = self._dismiss_info_popup_if_present("grid_post_commit")
+        if post_popup:
+            exists_info = self._parse_vehicle_exists_popup(post_popup)
+            if exists_info is not None:
+                existing_mta, existing_status = exists_info
+                self._cancel_pickups_cleanly(pickups_win)
+                raise DuplicateVehicleError(
+                    message=(
+                        f"Vehicle {vehicle.rego or vehicle.vin} already exists in CarsPlus "
+                        f"(MTA No: {existing_mta or 'unknown'}, Status: {existing_status or 'unknown'})."
+                    ),
+                    existing_mta=existing_mta,
+                    existing_status=existing_status,
+                )
 
         # Verify the bottom 'Total' box updated (row committed) before clicking OK
         def _read_pickup_total(log_candidates: bool = False) -> Optional[float]:
@@ -3555,6 +3599,107 @@ class CarsPlusDriver:
         except Exception as exc:
             LOGGER.debug("_dismiss_info_popup_if_present error: %s", exc)
         return None
+
+    @staticmethod
+    def _parse_vehicle_exists_popup(popup_text: str) -> Optional[Tuple[str, str]]:
+        """Return (existing_mta, existing_status) if popup is CarsPlus 'Vehicle Exists' warning, else None.
+
+        Matches:
+            carsplus(v3.43.1) - Vehicle Exists: Vehicle: CN30BP
+            Already exists on the system.
+            MTA No: 281826
+            Status: COLLECT
+        Does NOT match historical 'This vehicle has been processed before...' informational prompts.
+        """
+        text = (popup_text or "").strip()
+        if not text:
+            return None
+        low = text.lower()
+        if "vehicle exists" not in low and "already exists on the system" not in low:
+            return None
+        mta_match = re.search(r"MTA\s*(?:No|Number|#)?\s*[:=\-]?\s*(\d{4,9})", text, re.IGNORECASE)
+        status_match = re.search(r"Status\s*[:=\-]\s*([A-Za-z0-9 _/\-]+)", text, re.IGNORECASE)
+        existing_mta = mta_match.group(1).strip() if mta_match else ""
+        existing_status = status_match.group(1).strip() if status_match else ""
+        return existing_mta, existing_status
+
+    def _cancel_pickups_cleanly(self, pickups_win: Any) -> None:
+        """Close Pickups without saving (clicks Cancel and confirms Yes on any discard-changes dialog)."""
+        try:
+            import ctypes
+            from ctypes import wintypes
+            from pywinauto import keyboard as pwa_keyboard  # type: ignore[import-not-found]
+            from pywinauto import mouse as pwa_mouse  # type: ignore[import-not-found]
+        except Exception:
+            return
+
+        def _click_yes_on_discard_dialog() -> None:
+            if self._main_win is None:
+                return
+            try:
+                user32 = ctypes.windll.user32
+                target_pid = wintypes.DWORD(0)
+                user32.GetWindowThreadProcessId(int(self._main_win.handle), ctypes.byref(target_pid))
+                WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+                dialogs: List[int] = []
+
+                def _enum_top(hwnd: int, _lparam: int) -> bool:
+                    if not user32.IsWindowVisible(hwnd):
+                        return True
+                    pid = wintypes.DWORD(0)
+                    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                    if pid.value != target_pid.value:
+                        return True
+                    cls_buf = ctypes.create_unicode_buffer(128)
+                    user32.GetClassNameW(hwnd, cls_buf, 128)
+                    if cls_buf.value == "#32770":
+                        dialogs.append(int(hwnd))
+                    return True
+
+                user32.EnumWindows(WNDENUMPROC(_enum_top), 0)
+                for dlg_hwnd in dialogs:
+                    yes_hwnd = 0
+
+                    def _enum_child(ch_hwnd: int, _lparam: int) -> bool:
+                        nonlocal yes_hwnd
+                        cls_buf = ctypes.create_unicode_buffer(128)
+                        user32.GetClassNameW(ch_hwnd, cls_buf, 128)
+                        if cls_buf.value == "Button":
+                            n = user32.GetWindowTextLengthW(ch_hwnd)
+                            buf = ctypes.create_unicode_buffer(n + 2)
+                            user32.GetWindowTextW(ch_hwnd, buf, n + 2)
+                            lbl = buf.value.replace("&", "").strip().upper()
+                            if lbl in ("YES", "OK"):
+                                yes_hwnd = int(ch_hwnd)
+                        return True
+
+                    user32.EnumChildWindows(dlg_hwnd, WNDENUMPROC(_enum_child), 0)
+                    if yes_hwnd:
+                        rc = wintypes.RECT()
+                        if user32.GetWindowRect(yes_hwnd, ctypes.byref(rc)):
+                            pwa_mouse.click(button="left", coords=((rc.left + rc.right) // 2, (rc.top + rc.bottom) // 2))
+                        else:
+                            user32.SetForegroundWindow(dlg_hwnd)
+                            pwa_keyboard.send_keys("%y", pause=0.05)
+                        self._pause(0.4)
+            except Exception:
+                pass
+
+        for _ in range(2):
+            try:
+                if not pickups_win.exists(timeout=0.6):
+                    break
+                self._find_control(pickups_win, "pickups_cancel_btn", timeout=2.5).click_input()
+                self._pause(0.5)
+                _click_yes_on_discard_dialog()
+                self._pause(0.4)
+            except Exception:
+                try:
+                    pwa_keyboard.send_keys("{ESC}", pause=0.05)
+                    self._pause(0.4)
+                    _click_yes_on_discard_dialog()
+                except Exception:
+                    break
 
     @staticmethod
     def _parse_mta_from_dialog_text(dlg_text: str) -> str:
@@ -4805,6 +4950,41 @@ class RpaWorker:
             )
             self.store.record(raw_email, outcome, dry_run=self.config.dry_run)
             self.monitor.finalize_message(raw_email.uid, target_folder=self.config.imap_processed_folder)
+            return outcome
+
+        except DuplicateVehicleError as exc:
+            LOGGER.warning(
+                "Stopped processing VIN=%s / Rego=%s: vehicle already exists in CarsPlus (MTA=%s, Status=%s).",
+                vehicle.vin,
+                vehicle.rego,
+                exc.existing_mta or "<unknown>",
+                exc.existing_status or "<unknown>",
+            )
+            self.alerter.send_alert(
+                subject=(
+                    f"Duplicate Vehicle Stopped - Already in CarsPlus "
+                    f"({vehicle.rego or vehicle.vin} / MTA {exc.existing_mta or 'unknown'})"
+                ),
+                body=(
+                    f"Automated pickup was STOPPED because CarsPlus reported this vehicle already exists on the system.\n\n"
+                    f"Detail: {exc}\n"
+                    f"Existing MTA No: {exc.existing_mta or 'unknown'}\n"
+                    f"Existing Status: {exc.existing_status or 'unknown'}\n"
+                    f"Email Subject: {raw_email.subject}\n"
+                    f"No duplicate pickup, PPSR batch, or payment change was performed.\n\n"
+                    f"Extracted Fields:\n{json.dumps(vehicle.to_log_dict(), indent=2)}\n"
+                ),
+            )
+            outcome = ProcessingOutcome(
+                state="SKIPPED_ALREADY_IN_CARSPLUS",
+                summary=str(exc),
+                vehicle=vehicle,
+                booking=BookingResult(mta_no=exc.existing_mta, account_key=vehicle.account_key, raw_confirmation=str(exc))
+                if exc.existing_mta
+                else None,
+            )
+            self.store.record(raw_email, outcome, dry_run=self.config.dry_run)
+            self.monitor.finalize_message(raw_email.uid, target_folder=self.config.imap_manual_review_folder)
             return outcome
 
         except DealerNotFoundError as exc:
