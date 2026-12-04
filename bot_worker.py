@@ -94,6 +94,9 @@ DEFAULT_UI_SELECTORS: Dict[str, Dict[str, Any]] = {
         "pickups_ok_btn": {"class_name": "ThunderRT6CommandButton", "title_re": r"^&?OK$", "control_id": 4},
         "pickups_cancel_btn": {"class_name": "ThunderRT6CommandButton", "title_re": r"^&?Cancel$", "control_id": 3},
         # Step 2: Vehicle - PPSR - Create Batch (exact VB6 coordinates & IDs)
+        "manual_batch_btn": {"title_re": r".*Manual\s*Batch.*", "class_name_re": r".*(?:Button|ThunderRT6CommandButton|ThunderRT6OptionButton).*"},
+        "manual_batch_mta_field": {"class_name_re": r".*(?:AfxOleControl42|ThunderRT6TextBox|Edit).*", "rel_y": 126, "rel_x": 108},
+        "add_vehicle_btn": {"title_re": r".*Add\s*Vehicle.*", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*"},
         "batch_type": {"class_name": "ComboBox", "rel_y": 122, "rel_x": 23},
         "get_batch_btn": {"class_name": "ThunderRT6CommandButton", "title_re": r".*Get\s*Batch.*", "control_id": 5},
         "batch_no_field": {"class_name": "AfxOleControl42", "rel_y": 547, "rel_x": 29},
@@ -3176,6 +3179,15 @@ class CarsPlusDriver:
 
         mta_no, raw_msg = self._capture_mta_after_save(pre_ok_mta, pickups_win)
         LOGGER.info("Booked vehicle VIN=%s in CarsPlus -> MTA No=%s (AccountKey=%s)", vehicle.vin, mta_no, resolved_account_key)
+
+        # Close Pickups cleanly if CarsPlus reset it to a blank form after saving
+        try:
+            if pickups_win.exists(timeout=0.6):
+                self._find_control(pickups_win, "pickups_cancel_btn", timeout=2.0).click_input()
+                self._pause(0.4)
+        except Exception:
+            pass
+
         return BookingResult(mta_no=mta_no, account_key=resolved_account_key, raw_confirmation=raw_msg)
 
     def _switch_to_vehicle_details_tab(self, pickups_win: Any) -> Any:
@@ -3499,32 +3511,69 @@ class CarsPlusDriver:
             fake_batch = "999001"
             LOGGER.info(
                 "[DRY-RUN][Step 2a] Daily Jobs > PPSR - WOVR > New PPSR Batch: "
-                "Batch Type=ITEMS RECEIVED -> Get Batch -> verify VIN=%s (MTA=%s) Status=NOT CHECKED -> OK (BatchNo=%s)",
-                vehicle.vin,
+                "Manual Batch -> MTA=%s -> Add Vehicle -> verify VIN=%s Status=NOT CHECKED -> OK (BatchNo=%s)",
                 mta_no,
+                vehicle.vin,
                 fake_batch,
             )
             return fake_batch
+
+        from pywinauto import keyboard as pwa_keyboard  # type: ignore[import-not-found]
+        from pywinauto import mouse as pwa_mouse  # type: ignore[import-not-found]
 
         self.connect()
         self._retry("open_new_ppsr_batch", lambda: self._menu_or_hotkey("Daily Jobs->PPSR - WOVR->New PPSR Batch"))
         batch_win = self._wait_window("ppsr_create_batch_window")
 
-        self._set_combo(batch_win, "batch_type", "ITEMS RECEIVED")
-        self._find_control(batch_win, "get_batch_btn").click_input()
-        self._pause(2.5)
+        used_manual_batch = False
+        if mta_no and re.fullmatch(r"\d{4,9}", str(mta_no).strip()):
+            try:
+                manual_btn = self._find_control(batch_win, "manual_batch_btn", timeout=4.0)
+                LOGGER.info("Clicking 'Manual Batch' on Vehicle - PPSR - Create Batch for MTA=%s...", mta_no)
+                manual_btn.click_input()
+                self._pause(0.6)
 
-        # Verify target VIN / MTA No appears with Status NOT CHECKED
+                # In Manual Batch mode, MTA Number box (rel_y=126, rel_x=108) starts with '0' highlighted
+                try:
+                    mta_ctrl = self._find_control(batch_win, "manual_batch_mta_field", timeout=4.0)
+                    m_wrap = mta_ctrl.wrapper_object() if hasattr(mta_ctrl, "wrapper_object") else mta_ctrl
+                    mrect = m_wrap.rectangle()
+                    pwa_mouse.double_click(button="left", coords=(mrect.left + 8, (mrect.top + mrect.bottom) // 2))
+                    self._pause(0.2)
+                    pwa_keyboard.send_keys(
+                        "{BACKSPACE 8}{DELETE 8}" + _escape_send_keys(str(mta_no).strip()),
+                        pause=0.05,
+                    )
+                except Exception:
+                    # Fallback: Manual Batch automatically focuses MTA Number with '0' highlighted
+                    pwa_keyboard.send_keys(_escape_send_keys(str(mta_no).strip()), pause=0.05)
+
+                self._pause(0.35)
+                add_btn = self._find_control(batch_win, "add_vehicle_btn", timeout=4.0)
+                add_btn.click_input()
+                LOGGER.info("Clicked 'Add Vehicle' in Manual Batch for MTA=%s (VIN=%s).", mta_no, vehicle.vin)
+                self._pause(1.8)
+                self._dismiss_info_popup_if_present("ppsr_manual_add_vehicle")
+                used_manual_batch = True
+            except Exception as exc:
+                LOGGER.warning("Manual Batch failed (%s); falling back to Automatic Batch (ITEMS RECEIVED -> Get Batch).", exc)
+
+        if not used_manual_batch:
+            self._set_combo(batch_win, "batch_type", "ITEMS RECEIVED")
+            self._find_control(batch_win, "get_batch_btn").click_input()
+            self._pause(2.5)
+
+        # Verify target VIN / MTA No appears with Status NOT CHECKED when readable
         batch_text = self._read_window_all_text(batch_win)
         upper_text = batch_text.upper()
         vin_present = vehicle.vin.upper() in upper_text or (bool(mta_no) and mta_no.upper() in upper_text)
         not_checked_present = "NOT CHECKED" in upper_text
         if not vin_present:
-            LOGGER.warning(
-                "Could not verify VIN=%s / MTA=%s text directly from Win32 grid (owner-drawn Delphi grid possible). "
-                "Proceeding with caution after Get Batch.",
-                vehicle.vin,
+            LOGGER.info(
+                "Vehicle - PPSR - Create Batch grid is owner-drawn ApexGrid (proceeding to OK after %s for MTA=%s / VIN=%s).",
+                "Manual Batch Add Vehicle" if used_manual_batch else "Get Batch",
                 mta_no,
+                vehicle.vin,
             )
         elif not not_checked_present:
             raise UiAutomationError(
@@ -3852,23 +3901,29 @@ class CarsPlusDriver:
                 return st
         return ""
 
-    def alter_payment_status_to_ok(self, vehicle: VehicleIntake, mta_no: str) -> PaymentCheckStatus:
+    def alter_payment_status_to_ok(
+        self,
+        vehicle: VehicleIntake,
+        mta_no: str,
+        allow_withhold_save: bool = False,
+    ) -> PaymentCheckStatus:
         desired_tax_invoice = "YES" if vehicle.has_tax_invoice else "NO"
         if self.config.dry_run:
             LOGGER.info(
                 "[DRY-RUN][Step 3] Daily Jobs > Payments > Alter Payment Status: "
                 "ESC to clear -> enter MTA=%s (fallback Rego=%s) + TAB -> set Tax Invoice=%s, Stat Dec=YES, Dispute=NO -> "
-                "verify PPSR=CLEARED -> click Update -> confirm WITHHOLD -> OK TO PAY -> click OK",
+                "verify PPSR=CLEARED -> click Update -> confirm %s -> click OK",
                 mta_no,
                 vehicle.rego,
                 desired_tax_invoice,
+                "WITHHOLD (docs saved)" if allow_withhold_save else "OK TO PAY",
             )
             return PaymentCheckStatus(
                 tax_invoice_received=desired_tax_invoice,
                 stat_dec_received="YES",
                 dispute="NO",
-                ppsr_status="CLEARED",
-                payment_status="OK TO PAY" if vehicle.has_tax_invoice else "WITHHOLD",
+                ppsr_status="ENCUMBERED" if allow_withhold_save else "CLEARED",
+                payment_status="WITHHOLD" if (allow_withhold_save or not vehicle.has_tax_invoice) else "OK TO PAY",
             )
 
         if not mta_no and not vehicle.rego:
@@ -3962,7 +4017,7 @@ class CarsPlusDriver:
         #   - Tax Invoice \ Statutory Documents Received: YES if vehicle details came from an invoice, NO if email body only
         #   - Stat Dec Received: always YES
         #   - Dispute: always NO
-        #   - PPSR Status: DO NOT overwrite (must already be CLEARED from CarsPlus PPSR sync)
+        #   - PPSR Status: DO NOT overwrite (must already be synced from CarsPlus PPSR)
         LOGGER.info(
             "Setting Alter Payment Status dropdowns for MTA=%s: TaxInvoice=%s (has_tax_invoice=%s), StatDec=YES, Dispute=NO",
             mta_no,
@@ -3998,12 +4053,43 @@ class CarsPlusDriver:
 
         if not status.is_compliant:
             LOGGER.warning(
-                "Compliance checks FAILED for MTA=%s / VIN=%s: %s. Leaving Payment Status as '%s'.",
+                "Compliance checks NOT all clear for MTA=%s / VIN=%s: %s (Payment Status='%s').",
                 mta_no,
                 vehicle.vin,
                 "; ".join(status.compliance_failures()),
-                status.payment_status,
+                status.payment_status or "WITHHOLD",
             )
+            if allow_withhold_save or not vehicle.has_tax_invoice:
+                # Per recorded VMA workflow (PICK UP 3.mp4): still click Update & OK so
+                # Tax Invoice / Stat Dec / Dispute flags are saved in CarsPlus while
+                # CarsPlus keeps Payment Status as WITHHOLD (since PPSR != CLEARED or Tax Invoice = NO).
+                LOGGER.info(
+                    "Saving statutory document flags (TaxInvoice=%s, StatDec=YES, Dispute=NO) with Payment Status WITHHOLD for MTA=%s.",
+                    desired_tax_invoice,
+                    mta_no,
+                )
+                self._find_control(change_win, "update_btn").click_input()
+                self._pause(1.0)
+                self._dismiss_info_popup_if_present("alter_payment_update_withhold")
+                for btn_key in ("payment_ok_btn", "ok_btn"):
+                    try:
+                        self._find_control(change_win, btn_key, timeout=3.0).click_input()
+                        break
+                    except Exception:
+                        continue
+                self._pause(1.0)
+                self._dismiss_info_popup_if_present("alter_payment_ok_withhold")
+                try:
+                    if change_win.exists(timeout=0.4):
+                        status.payment_status = self._read_payment_status(change_win) or status.payment_status or "WITHHOLD"
+                        self._find_control(change_win, "payment_cancel_btn", timeout=2.0).click_input()
+                        self._pause(0.4)
+                    else:
+                        status.payment_status = status.payment_status or "WITHHOLD"
+                except Exception:
+                    status.payment_status = status.payment_status or "WITHHOLD"
+                return status
+
             try:
                 self._find_control(change_win, "payment_cancel_btn", timeout=4.0).click_input()
             except Exception:
@@ -4496,6 +4582,19 @@ class RpaWorker:
 
             # Step 3: Payment Approval Gate
             if not ppsr_result.is_cleared:
+                # Per VMA workflow (PICK UP 3.mp4): still record Tax Invoice / Stat Dec / Dispute
+                # in Alter Payment Status while CarsPlus keeps Payment Status as WITHHOLD.
+                withhold_payment: Optional[PaymentCheckStatus] = None
+                try:
+                    withhold_payment = self.carsplus.alter_payment_status_to_ok(
+                        vehicle, booking.mta_no, allow_withhold_save=True
+                    )
+                except Exception as exc:
+                    LOGGER.warning(
+                        "Could not record statutory doc flags on WITHHOLD vehicle MTA=%s: %s",
+                        booking.mta_no,
+                        exc,
+                    )
                 summary = (
                     f"PPSR/WOVR NOT CLEAR for VIN={vehicle.vin} (MTA={booking.mta_no}): "
                     f"PPSR Status={ppsr_result.ppsr_status}, WOVR Status={ppsr_result.wovr_status}. "
@@ -4524,6 +4623,7 @@ class RpaWorker:
                     vehicle=vehicle,
                     booking=booking,
                     ppsr=ppsr_result,
+                    payment=withhold_payment,
                 )
                 self.store.record(raw_email, outcome, dry_run=self.config.dry_run)
                 self.monitor.finalize_message(raw_email.uid, target_folder=self.config.imap_manual_review_folder)

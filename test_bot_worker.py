@@ -426,6 +426,14 @@ def test_live_workflow_ppsr_encumbered_withholds_payment_and_alerts(tmp_path: Pa
         result_url="http://192.168.199.12/PPSR/PPSRBatchResult.aspx?BatchNum=4413",
     )
 
+    carsplus.alter_payment_status_to_ok.return_value = bw.PaymentCheckStatus(
+        tax_invoice_received="YES",
+        stat_dec_received="YES",
+        dispute="NO",
+        ppsr_status="ENCUMBERED",
+        payment_status="WITHHOLD",
+    )
+
     worker = bw.RpaWorker(
         config=cfg,
         monitor=monitor,
@@ -437,7 +445,9 @@ def test_live_workflow_ppsr_encumbered_withholds_payment_and_alerts(tmp_path: Pa
 
     assert outcome.state == "WITHHELD_PPSR_ALERT"
     carsplus.sync_ppsr_reply.assert_called_once()
-    carsplus.alter_payment_status_to_ok.assert_not_called()
+    carsplus.alter_payment_status_to_ok.assert_called_once()
+    assert carsplus.alter_payment_status_to_ok.call_args.kwargs.get("allow_withhold_save") is True
+    assert outcome.payment is not None and outcome.payment.payment_status == "WITHHOLD"
     alerter.send_alert.assert_called_once()
     alert_subj = alerter.send_alert.call_args.kwargs["subject"]
     assert "WITHHOLD" in alert_subj
@@ -812,6 +822,43 @@ def test_new_england_toyota_wholesale_invoice_extraction(tmp_path: Path) -> None
     assert v.style.upper() == "WAGON"
     assert v.price == "6100.00"
     assert v.has_tax_invoice is True
+
+
+def test_carsplus_workflow_modular_steps_dry_run(tmp_path: Path) -> None:
+    import carsplus_workflow as cw
+
+    cfg = make_test_config(tmp_path, dry_run=True)
+    carsplus = bw.CarsPlusDriver(cfg)
+    portal = bw.PpsrPortalDriver(cfg)
+    vehicle = bw.VehicleIntake(
+        vendor_name="New England Toyota",
+        account_key="071585",
+        vin="SALVA2AE5DH778772",
+        rego="PKB698",
+        year="2013",
+        make="RANGE ROVER",
+        model="EVOQUE",
+        style="WAGON",
+        colour="WHITE",
+        price="6100.00",
+        has_tax_invoice=True,
+    )
+
+    result = cw.run_full_vehicle_workflow(carsplus, portal, vehicle)
+    assert result["approved_ok_to_pay"] is True
+    assert result["payment"]["tax_invoice_received"] == "YES"
+    assert result["payment"]["stat_dec_received"] == "YES"
+    assert result["payment"]["dispute"] == "NO"
+    assert result["payment"]["payment_status"] == "OK TO PAY"
+
+    # Encumbered path saves statutory flags while keeping Payment Status = WITHHOLD
+    encumbered_payment = cw.update_vehicle_payment_status(
+        carsplus, vehicle, "281824", ppsr_cleared=False
+    )
+    assert encumbered_payment.tax_invoice_received == "YES"
+    assert encumbered_payment.stat_dec_received == "YES"
+    assert encumbered_payment.dispute == "NO"
+    assert encumbered_payment.payment_status == "WITHHOLD"
 
 
 
