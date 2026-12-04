@@ -3473,7 +3473,10 @@ class CarsPlusDriver:
             self._pause(0.3)
             pwa_keyboard.send_keys("{TAB}", pause=0.05)
             self._pause(0.8)
-            self._dismiss_info_popup_if_present("pickup_account_key")
+            for _ in range(2):
+                if not self._dismiss_info_popup_if_present("pickup_account_key"):
+                    break
+                self._pause(0.35)
         else:
             resolved_account_key = self._search_dealer_by_name(pickups_win, lead.vendor_name)
 
@@ -4422,6 +4425,35 @@ class CarsPlusDriver:
                 full_msg = f"{title}: {body}" if body else title
                 btn_labels = [lbl.replace("&", "").strip().upper() for _, lbl in buttons]
                 ok_btn_hwnd = next((bh for bh, lbl in buttons if lbl.replace("&", "").strip().upper() == "OK"), 0)
+                no_btn_hwnd = next((bh for bh, lbl in buttons if lbl.replace("&", "").strip().upper() == "NO"), 0)
+                if not no_btn_hwnd:
+                    no_btn_hwnd = int(user32.GetDlgItem(dlg_hwnd, 7) or 0)  # IDNO = 7
+
+                is_create_new_account = (
+                    "create new account" in title.lower()
+                    or "create a new" in body.lower()
+                    or "new dealer account" in body.lower()
+                    or "new private account" in body.lower()
+                )
+                if is_create_new_account and no_btn_hwnd:
+                    LOGGER.warning(
+                        "CarsPlus asked to Create New Account [%s] -> ALWAYS clicking 'No' (buttons=%s): %s",
+                        context_label or "popup",
+                        btn_labels,
+                        full_msg,
+                    )
+                    rc = wintypes.RECT()
+                    if user32.GetWindowRect(no_btn_hwnd, ctypes.byref(rc)):
+                        pwa_mouse.click(button="left", coords=((rc.left + rc.right) // 2, (rc.top + rc.bottom) // 2))
+                    else:
+                        user32.SetForegroundWindow(dlg_hwnd)
+                        pwa_keyboard.send_keys("%n", pause=0.05)
+                    self._pause(0.4)
+                    if user32.IsWindowVisible(dlg_hwnd):
+                        user32.SetForegroundWindow(dlg_hwnd)
+                        pwa_keyboard.send_keys("%n", pause=0.05)
+                        self._pause(0.35)
+                    return full_msg
 
                 is_prior_vehicle = "processed before" in body.lower() or "previous registration" in body.lower()
                 is_single_ok = len(buttons) == 1 and ok_btn_hwnd != 0
@@ -4475,7 +4507,7 @@ class CarsPlusDriver:
         return existing_mta, existing_status
 
     def _cancel_pickups_cleanly(self, pickups_win: Any) -> None:
-        """Close Pickups without saving (clicks Cancel and confirms Yes on any discard-changes dialog)."""
+        """Close Pickups without saving (clicks Cancel and confirms Yes on discard-changes dialog; ALWAYS No on Create New Account)."""
         try:
             import ctypes
             from ctypes import wintypes
@@ -4509,10 +4541,18 @@ class CarsPlusDriver:
 
                 user32.EnumWindows(WNDENUMPROC(_enum_top), 0)
                 for dlg_hwnd in dialogs:
+                    tn = user32.GetWindowTextLengthW(dlg_hwnd)
+                    tbuf = ctypes.create_unicode_buffer(max(2, tn + 2))
+                    if tn > 0:
+                        user32.GetWindowTextW(dlg_hwnd, tbuf, tn + 2)
+                    dlg_title = tbuf.value.strip().lower()
+                    is_create_acct = "create new account" in dlg_title
+
                     yes_hwnd = 0
+                    no_hwnd = 0
 
                     def _enum_child(ch_hwnd: int, _lparam: int) -> bool:
-                        nonlocal yes_hwnd
+                        nonlocal yes_hwnd, no_hwnd
                         cls_buf = ctypes.create_unicode_buffer(128)
                         user32.GetClassNameW(ch_hwnd, cls_buf, 128)
                         if cls_buf.value == "Button":
@@ -4522,16 +4562,24 @@ class CarsPlusDriver:
                             lbl = buf.value.replace("&", "").strip().upper()
                             if lbl in ("YES", "OK"):
                                 yes_hwnd = int(ch_hwnd)
+                            elif lbl == "NO":
+                                no_hwnd = int(ch_hwnd)
                         return True
 
                     user32.EnumChildWindows(dlg_hwnd, WNDENUMPROC(_enum_child), 0)
-                    if yes_hwnd:
+                    if is_create_acct:
+                        target_btn = no_hwnd or int(user32.GetDlgItem(dlg_hwnd, 7) or 0)
+                        fallback_key = "%n"
+                    else:
+                        target_btn = yes_hwnd
+                        fallback_key = "%y"
+                    if target_btn:
                         rc = wintypes.RECT()
-                        if user32.GetWindowRect(yes_hwnd, ctypes.byref(rc)):
+                        if user32.GetWindowRect(target_btn, ctypes.byref(rc)):
                             pwa_mouse.click(button="left", coords=((rc.left + rc.right) // 2, (rc.top + rc.bottom) // 2))
                         else:
                             user32.SetForegroundWindow(dlg_hwnd)
-                            pwa_keyboard.send_keys("%y", pause=0.05)
+                            pwa_keyboard.send_keys(fallback_key, pause=0.05)
                         self._pause(0.4)
             except Exception:
                 pass
