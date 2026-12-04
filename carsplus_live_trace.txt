@@ -1,0 +1,1061 @@
+================================================================================
+CarsPlus LIVE UI Tree Trace (Read-Only Passive Watcher)
+Started : 2026-12-04T14:13:59
+Title   : CarsPlus - Valley Motor Auctions Pty Ltd - v3.43.1
+PID     : 16776  Handle: 0x701ca
+================================================================================
+
+--------------------------------------------------------------------------------
+[14:13:59.7] OPENED Modal/Popup: title='CarsPlus' cls='ThunderRT6Main' hwnd=0x413f4 rect=(960, 540, 960, 540)
+--------------------------------------------------------------------------------
+  -- Visible controls (sorted by y, x) --
+  (No visible child controls found.)
+[14:14:03.8] FOCUS: form='CarsPlus - Valley Motor Auctions Pty Ltd - v3.43.1' cls='MDIClient' cid=3244 rel=(x=8, y=79, 1920x949) text=''
+
+--------------------------------------------------------------------------------
+[14:14:10.4] OPENED Modal/Popup: title='' cls='#32768' hwnd=0x1602dc rect=(32, 42, 226, 356)
+--------------------------------------------------------------------------------
+  -- Visible controls (sorted by y, x) --
+  (No visible child controls found.)
+
+--------------------------------------------------------------------------------
+[14:14:10.4] OPENED Modal/Popup: title='' cls='SysShadow' hwnd=0x1c0fec rect=(32, 42, 231, 361)
+--------------------------------------------------------------------------------
+  -- Visible controls (sorted by y, x) --
+  (No visible child controls found.)
+
+--------------------------------------------------------------------------------
+[14:14:11.4] OPENED Modal/Popup: title='' cls='#32768' hwnd=0x17020e rect=(220, 42, 526, 180)
+--------------------------------------------------------------------------------
+  -- Visible controls (sorted by y, x) --
+  (No visible child controls found.)
+
+--------------------------------------------------------------------------------
+[14:14:11.4] OPENED Modal/Popup: title='' cls='SysShadow' hwnd=0x1102e0 rect=(220, 42, 531, 185)
+--------------------------------------------------------------------------------
+  -- Visible controls (sorted by y, x) --
+  (No visible child controls found.)
+
+--------------------------------------------------------------------------------
+[14:14:11.9] OPENED MDI Child: title='Pickups' cls='ThunderRT6FormDC' hwnd=0x1702dc rect=(560, 346, 1360, 746)
+--------------------------------------------------------------------------------
+├── SSTabCtlWndClass [x=9, y=103, 792x263]
+│   ├── ThunderRT6TextBox (cid=2) [x=116, y=233, 504x47]
+│   ├── ComboBox [x=116, y=129, 149x21]
+│   ├── Edit (cid=1001) [x=119, y=132, 126x15]
+│   ├── AfxOleControl42 [x=391, y=129, 229x19]
+│   ├── AfxOleControl42 [x=391, y=150, 229x19]
+│   ├── AfxOleControl42 [x=391, y=171, 229x19]
+│   ├── AfxOleControl42 [x=391, y=192, 229x19]
+│   ├── AfxOleControl42 [x=391, y=212, 80x19]
+│   ├── AfxOleControl42 [x=540, y=212, 80x19]
+│   ├── AfxOleControl42 [x=116, y=188, 149x19]
+│   ├── AfxOleControl42 [x=116, y=212, 149x19]
+│   ├── TG60.ApexGridOleDB32.20 (cid=1) [x=-4991, y=127, 782x207]
+│   │   ├── ScrollBar (cid=52505) [x=-4989, y=315, 778x17]
+│   │   └── Edit (cid=12759) [x=-4950, y=158, 53x14]
+│   ├── ScrollBar (cid=52505) [x=-4989, y=315, 778x17]
+│   ├── Edit (cid=12759) [x=-4950, y=158, 53x14]
+│   └── AfxOleControl42 [x=116, y=164, 149x19]
+├── ThunderRT6TextBox (cid=2) [x=116, y=233, 504x47]
+├── ComboBox [x=116, y=129, 149x21]
+├── Edit (cid=1001) [x=119, y=132, 126x15]
+├── AfxOleControl42 [x=391, y=129, 229x19]
+├── AfxOleControl42 [x=391, y=150, 229x19]
+├── AfxOleControl42 [x=391, y=171, 229x19]
+├── AfxOleControl42 [x=391, y=192, 229x19]
+├── AfxOleControl42 [x=391, y=212, 80x19]
+├── AfxOleControl42 [x=540, y=212, 80x19]
+├── AfxOleControl42 [x=116, y=188, 149x19]
+├── AfxOleControl42 [x=116, y=212, 149x19]
+├── TG60.ApexGridOleDB32.20 (cid=1) [x=-4991, y=127, 782x207]
+│   ├── ScrollBar (cid=52505) [x=-4989, y=315, 778x17]
+│   └── Edit (cid=12759) [x=-4950, y=158, 53x14]
+├── ScrollBar (cid=52505) [x=-4989, y=315, 778x17]
+├── Edit (cid=12759) [x=-4950, y=158, 53x14]
+├── AfxOleControl42 [x=116, y=164, 149x19]
+├── ThunderRT6CommandButton '&Cancel' (cid=3) [x=610, y=371, 65x24]
+├── ThunderRT6CommandButton '&OK' (cid=4) [x=534, y=371, 65x24]
+├── AfxOleControl42 [x=91, y=56, 147x19]
+├── ComboBox 'COLLECT' [x=92, y=79, 147x21]
+├── ComboBox 'PURCHASE' [x=516, y=79, 175x21]
+├── ComboBox 'DEALER' [x=91, y=33, 147x21]
+├── ComboBox [x=292, y=79, 144x21]
+├── Edit (cid=1001) [x=295, y=82, 121x15]
+├── ComboBox 'VEHICLES' [x=292, y=34, 144x21]
+├── ComboBox 'VEHICLE' [x=516, y=34, 176x21]
+├── DTPicker20WndClass '4/12/2026' [x=517, y=56, 85x20]
+├── DTPicker20WndClass '12:00 AM' [x=632, y=55, 70x20]
+│   └── msvb_lib_updown (cid=1000) [x=683, y=57, 18x17]
+└── msvb_lib_updown (cid=1000) [x=683, y=57, 18x17]
+  -- Visible controls (sorted by y, x) --
+  (y=  33, x=  91,  147x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0x110a3a   text='DEALER'
+  (y=  34, x= 292,  144x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0xb0b18    text='VEHICLES'
+  (y=  34, x= 516,  176x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0xa0a42    text='VEHICLE'
+  (y=  55, x= 632,   70x20 ) cls='DTPicker20WndClass'         cid=0      en=True  hwnd=0x90b94    text='12:00 AM'
+  (y=  56, x=  91,  147x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0x70b98    text=''
+  (y=  56, x= 517,   85x20 ) cls='DTPicker20WndClass'         cid=0      en=True  hwnd=0x100a40   text='4/12/2026'
+  (y=  57, x= 683,   18x17 ) cls='msvb_lib_updown'            cid=1000   en=True  hwnd=0xe113e    text=''
+  (y=  79, x=  92,  147x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0x70b92    text='COLLECT'
+  (y=  79, x= 292,  144x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0x22030e   text=''
+  (y=  79, x= 516,  175x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0xe0a46    text='PURCHASE'
+  (y=  82, x= 295,  121x15 ) cls='Edit'                       cid=1001   en=True  hwnd=0xb046c    text=''
+  (y= 103, x=   9,  792x263) cls='SSTabCtlWndClass'           cid=0      en=True  hwnd=0x90a2a    text=''
+  (y= 127, x=-4991,  782x207) cls='TG60.ApexGridOleDB32.20'    cid=1      en=True  hwnd=0x190b58   text=''
+  (y= 129, x= 116,  149x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0xf0b36    text=''
+  (y= 129, x= 391,  229x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xc066c    text=''
+  (y= 132, x= 119,  126x15 ) cls='Edit'                       cid=1001   en=True  hwnd=0x60b86    text=''
+  (y= 150, x= 391,  229x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xb0a26    text=''
+  (y= 158, x=-4950,   53x14 ) cls='Edit'                       cid=12759  en=True  hwnd=0x110b0c   text=''
+  (y= 164, x= 116,  149x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0x90a30    text=''
+  (y= 171, x= 391,  229x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0x90ba2    text=''
+  (y= 188, x= 116,  149x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0x1510f4   text=''
+  (y= 192, x= 391,  229x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xf00d2    text=''
+  (y= 212, x= 116,  149x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0x120676   text=''
+  (y= 212, x= 391,   80x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xf0058    text=''
+  (y= 212, x= 540,   80x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xa0aa8    text=''
+  (y= 233, x= 116,  504x47 ) cls='ThunderRT6TextBox'          cid=2      en=True  hwnd=0xc074c    text=''
+  (y= 315, x=-4989,  778x17 ) cls='ScrollBar'                  cid=52505  en=True  hwnd=0x70bb2    text=''
+  (y= 371, x= 534,   65x24 ) cls='ThunderRT6CommandButton'    cid=4      en=True  hwnd=0xd0286    text='&OK'
+  (y= 371, x= 610,   65x24 ) cls='ThunderRT6CommandButton'    cid=3      en=True  hwnd=0x60b9e    text='&Cancel'
+[14:14:11.9] FOCUS: form='Pickups' cls='ComboBox' cid=0 rel=(x=91, y=33, 147x21) text=''
+[14:14:13.0] FOCUS: form='Pickups' cls='AfxOleControl42' cid=0 rel=(x=91, y=56, 147x19) text=''
+
+--------------------------------------------------------------------------------
+[14:14:16.0] OPENED Modal/Popup: title='' cls='ComboLBox' hwnd=0x160bd4 rect=(651, 400, 798, 441)
+--------------------------------------------------------------------------------
+  -- Visible controls (sorted by y, x) --
+  (No visible child controls found.)
+[14:14:16.0] FOCUS: form='Pickups' cls='ComboBox' cid=0 rel=(x=91, y=33, 147x21) text=''
+
+--------------------------------------------------------------------------------
+[14:14:16.7] OPENED Modal/Popup: title='Search' cls='ThunderRT6FormDC' hwnd=0xb0bc6 rect=(674, 301, 1247, 779)
+--------------------------------------------------------------------------------
+├── ComboBox 'Dealers by Name' [x=227, y=62, 182x21]
+├── Edit 'Dealers by Name' (cid=1001) [x=230, y=65, 159x15]
+├── TG60.ApexGridOleDB32.20 (cid=1) [x=21, y=99, 524x358]
+│   ├── ScrollBar (cid=52505) [x=223, y=438, 303x17]
+│   ├── ScrollBar (cid=52506) [x=526, y=101, 17x337]
+│   └── ScrollBar (cid=52506) [x=203, y=101, 17x354]
+├── ScrollBar (cid=52505) [x=223, y=438, 303x17]
+├── ScrollBar (cid=52506) [x=526, y=101, 17x337]
+├── ScrollBar (cid=52506) [x=203, y=101, 17x354]
+├── ThunderRT6CommandButton 'Refresh' (cid=1) [x=439, y=39, 58x48]
+└── ThunderRT6TextBox 'CH' (cid=2) [x=23, y=62, 172x20]
+  -- Visible controls (sorted by y, x) --
+  (y=  39, x= 439,   58x48 ) cls='ThunderRT6CommandButton'    cid=1      en=True  hwnd=0xf0bd0    text='Refresh'
+  (y=  62, x=  23,  172x20 ) cls='ThunderRT6TextBox'          cid=2      en=True  hwnd=0xa0bc4    text='CH'
+  (y=  62, x= 227,  182x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0x1502e4   text='Dealers by Name'
+  (y=  65, x= 230,  159x15 ) cls='Edit'                       cid=1001   en=True  hwnd=0xa0bc0    text='Dealers by Name'
+  (y=  99, x=  21,  524x358) cls='TG60.ApexGridOleDB32.20'    cid=1      en=True  hwnd=0x1307b0   text=''
+  (y= 101, x= 203,   17x354) cls='ScrollBar'                  cid=52506  en=True  hwnd=0x70bce    text=''
+  (y= 101, x= 526,   17x337) cls='ScrollBar'                  cid=52506  en=True  hwnd=0xc0a4e    text=''
+  (y= 438, x= 223,  303x17 ) cls='ScrollBar'                  cid=52505  en=True  hwnd=0x120b3a   text=''
+[14:14:16.7] FOCUS: form='Search' cls='ThunderRT6TextBox' cid=2 rel=(x=23, y=62, 172x20) text=''
+
+--------------------------------------------------------------------------------
+[14:14:21.3] OPENED Modal/Popup: title='carsplus(v3.43.1) - Create New Account' cls='#32770' hwnd=0xc0bc6 rect=(794, 471, 1133, 620)
+--------------------------------------------------------------------------------
+├── Button '&Yes' (cid=6) [x=164, y=114, 75x23]
+├── Button '&No' (cid=7) [x=246, y=114, 75x23]
+├── Static (cid=20) [x=24, y=49, 32x32]
+└── Static 'Do you want to create a New DEALER Account?' (cid=65535) [x=65, y=59, 243x15]
+  -- Visible controls (sorted by y, x) --
+  (y=  49, x=  24,   32x32 ) cls='Static'                     cid=20     en=True  hwnd=0x1511be   text=''
+  (y=  59, x=  65,  243x15 ) cls='Static'                     cid=65535  en=True  hwnd=0xb0bc4    text='Do you want to create a New DEALER Account?'
+  (y= 114, x= 164,   75x23 ) cls='Button'                     cid=6      en=True  hwnd=0x80bcc    text='&Yes'
+  (y= 114, x= 246,   75x23 ) cls='Button'                     cid=7      en=True  hwnd=0x90baa    text='&No'
+[14:14:21.3] FOCUS: form='carsplus(v3.43.1) - Create New Account' cls='Button' cid=6 rel=(x=164, y=114, 75x23) text='&Yes'
+[14:14:22.3] FOCUS: form='carsplus(v3.43.1) - Create New Account' cls='Button' cid=7 rel=(x=246, y=114, 75x23) text='&No'
+[14:14:22.9] FOCUS: form='Pickups' cls='AfxOleControl42' cid=0 rel=(x=91, y=56, 147x19) text=''
+
+--------------------------------------------------------------------------------
+[14:14:28.5] OPENED Modal/Popup: title='Search' cls='ThunderRT6FormDC' hwnd=0xf0bc6 rect=(674, 301, 1247, 779)
+--------------------------------------------------------------------------------
+├── ComboBox 'Dealers by Name' [x=227, y=62, 182x21]
+├── Edit 'Dealers by Name' (cid=1001) [x=230, y=65, 159x15]
+├── TG60.ApexGridOleDB32.20 (cid=1) [x=21, y=99, 524x358]
+│   ├── ScrollBar (cid=52505) [x=223, y=438, 303x17]
+│   ├── ScrollBar (cid=52506) [x=526, y=101, 17x337]
+│   └── ScrollBar (cid=52506) [x=203, y=101, 17x354]
+├── ScrollBar (cid=52505) [x=223, y=438, 303x17]
+├── ScrollBar (cid=52506) [x=526, y=101, 17x337]
+├── ScrollBar (cid=52506) [x=203, y=101, 17x354]
+├── ThunderRT6CommandButton 'Refresh' (cid=1) [x=439, y=39, 58x48]
+└── ThunderRT6TextBox 'CHRISTOPHER TH' (cid=2) [x=23, y=62, 172x20]
+  -- Visible controls (sorted by y, x) --
+  (y=  39, x= 439,   58x48 ) cls='ThunderRT6CommandButton'    cid=1      en=True  hwnd=0x130b3a   text='Refresh'
+  (y=  62, x=  23,  172x20 ) cls='ThunderRT6TextBox'          cid=2      en=True  hwnd=0x80bce    text='CHRISTOPHER TH'
+  (y=  62, x= 227,  182x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0xc0bc4    text='Dealers by Name'
+  (y=  65, x= 230,  159x15 ) cls='Edit'                       cid=1001   en=True  hwnd=0xa0baa    text='Dealers by Name'
+  (y=  99, x=  21,  524x358) cls='TG60.ApexGridOleDB32.20'    cid=1      en=True  hwnd=0x90bcc    text=''
+  (y= 101, x= 203,   17x354) cls='ScrollBar'                  cid=52506  en=True  hwnd=0xb0bc0    text=''
+  (y= 101, x= 526,   17x337) cls='ScrollBar'                  cid=52506  en=True  hwnd=0xd0a4e    text=''
+  (y= 438, x= 223,  303x17 ) cls='ScrollBar'                  cid=52505  en=True  hwnd=0x1407b0   text=''
+[14:14:28.5] FOCUS: form='Search' cls='ThunderRT6TextBox' cid=2 rel=(x=23, y=62, 172x20) text=''
+
+--------------------------------------------------------------------------------
+[14:14:29.6] OPENED Modal/Popup: title='' cls='ComboLBox' hwnd=0x1611be rect=(901, 384, 1083, 490)
+--------------------------------------------------------------------------------
+  -- Visible controls (sorted by y, x) --
+  (No visible child controls found.)
+[14:14:29.6] FOCUS: form='Search' cls='Edit' cid=1001 rel=(x=230, y=65, 159x15) text=''
+[14:14:30.7] FOCUS: form='Search' cls='ThunderRT6TextBox' cid=2 rel=(x=23, y=62, 172x20) text=''
+
+--------------------------------------------------------------------------------
+[14:14:50.2] OPENED Modal/Popup: title='' cls='ComboLBox' hwnd=0x1611be rect=(901, 384, 1083, 490)
+--------------------------------------------------------------------------------
+  -- Visible controls (sorted by y, x) --
+  (No visible child controls found.)
+[14:14:50.2] FOCUS: form='Search' cls='Edit' cid=1001 rel=(x=230, y=65, 159x15) text=''
+[14:14:51.8] FOCUS: form='Search' cls='ThunderRT6TextBox' cid=2 rel=(x=23, y=62, 172x20) text=''
+[14:14:55.9] FOCUS: form='Pickups' cls='ComboBox' cid=0 rel=(x=92, y=79, 147x21) text=''
+[14:14:56.9] FOCUS: form='Pickups' cls='SSTabCtlWndClass' cid=0 rel=(x=9, y=103, 792x263) text=''
+[14:14:57.9] PICKUPS VISIBLE APEXGRID(S) (hwnd, rel_x, rel_y, w, h): (1508060, 9, 127, 782, 207)
+[14:14:59.0] FOCUS: form='Pickups' cls='TG60.ApexGridOleDB32.20' cid=1 rel=(x=9, y=127, 782x207) text=''
+[14:15:01.5] FOCUS: form='Pickups' cls='Edit' cid=12759 rel=(x=50, y=158, 53x14) text=''
+[14:15:04.1] FOCUS: form='Pickups' cls='TG60.ApexGridOleDB32.20' cid=1 rel=(x=9, y=127, 782x207) text=''
+[14:15:05.1] FOCUS: form='Pickups' cls='Edit' cid=12759 rel=(x=108, y=158, 31x14) text=''
+[14:15:05.6] FOCUS: form='Pickups' cls='TG60.ApexGridOleDB32.20' cid=1 rel=(x=9, y=127, 782x207) text=''
+
+--------------------------------------------------------------------------------
+[14:15:06.2] OPENED Modal/Popup: title='' cls='TG60.ApexGridOleDB32.20' hwnd=0xe0444 rect=(702, 518, 797, 582)
+--------------------------------------------------------------------------------
+└── ScrollBar (cid=52506) [x=76, y=2, 17x60]
+  -- Visible controls (sorted by y, x) --
+  (y=   2, x=  76,   17x60 ) cls='ScrollBar'                  cid=52506  en=True  hwnd=0x170aca   text=''
+[14:15:06.2] FOCUS: form='Pickups' cls='Edit' cid=12759 rel=(x=144, y=158, 65x14) text=''
+
+--------------------------------------------------------------------------------
+[14:15:07.2] OPENED Modal/Popup: title='' cls='TG60.ApexGridOleDB32.20' hwnd=0x60bb4 rect=(787, 518, 876, 579)
+--------------------------------------------------------------------------------
+└── ScrollBar (cid=52506) [x=70, y=2, 17x57]
+  -- Visible controls (sorted by y, x) --
+  (y=   2, x=  70,   17x57 ) cls='ScrollBar'                  cid=52506  en=True  hwnd=0x80bb0    text=''
+[14:15:07.2] FOCUS: form='Pickups' cls='Edit' cid=12759 rel=(x=229, y=158, 61x14) text=''
+[14:15:07.7] FOCUS: form='Pickups' cls='TG60.ApexGridOleDB32.20' cid=1 rel=(x=9, y=127, 782x207) text=''
+
+--------------------------------------------------------------------------------
+[14:15:08.7] OPENED Modal/Popup: title='' cls='TG60.ApexGridOleDB32.20' hwnd=0xe0444 rect=(702, 518, 797, 582)
+--------------------------------------------------------------------------------
+└── ScrollBar (cid=52506) [x=76, y=2, 17x60]
+  -- Visible controls (sorted by y, x) --
+  (y=   2, x=  76,   17x60 ) cls='ScrollBar'                  cid=52506  en=True  hwnd=0x170aca   text=''
+[14:15:08.7] FOCUS: form='Pickups' cls='Edit' cid=12759 rel=(x=144, y=158, 65x14) text=''
+[14:15:09.8] FOCUS: form='Pickups' cls='TG60.ApexGridOleDB32.20' cid=1 rel=(x=9, y=127, 782x207) text=''
+
+--------------------------------------------------------------------------------
+[14:15:10.3] OPENED Modal/Popup: title='' cls='TG60.ApexGridOleDB32.20' hwnd=0x60bb4 rect=(787, 518, 876, 579)
+--------------------------------------------------------------------------------
+└── ScrollBar (cid=52506) [x=70, y=2, 17x57]
+  -- Visible controls (sorted by y, x) --
+  (y=   2, x=  70,   17x57 ) cls='ScrollBar'                  cid=52506  en=True  hwnd=0x80bb0    text=''
+[14:15:10.3] FOCUS: form='Pickups' cls='Edit' cid=12759 rel=(x=229, y=158, 61x14) text=''
+[14:15:11.8] FOCUS: form='Pickups' cls='TG60.ApexGridOleDB32.20' cid=1 rel=(x=9, y=127, 782x207) text=''
+[14:15:13.4] FOCUS: form='Pickups' cls='Edit' cid=12759 rel=(x=311, y=159, 59x26) text=''
+[14:15:14.4] FOCUS: form='Pickups' cls='TG60.ApexGridOleDB32.20' cid=1 rel=(x=9, y=127, 782x207) text=''
+[14:15:14.9] FOCUS: form='Pickups' cls='Edit' cid=12759 rel=(x=377, y=159, 59x26) text=''
+[14:15:16.0] FOCUS: form='Pickups' cls='TG60.ApexGridOleDB32.20' cid=1 rel=(x=9, y=127, 782x207) text=''
+[14:15:17.5] FOCUS: form='Pickups' cls='Edit' cid=12759 rel=(x=442, y=158, 54x14) text=''
+[14:15:18.5] FOCUS: form='Pickups' cls='TG60.ApexGridOleDB32.20' cid=1 rel=(x=9, y=127, 782x207) text=''
+[14:15:21.1] FOCUS: form='Pickups' cls='Edit' cid=12759 rel=(x=682, y=158, 96x14) text=''
+
+--------------------------------------------------------------------------------
+[14:15:34.9] OPENED Modal/Popup: title='carsplus(v3.43.1) -' cls='#32770' hwnd=0x1b0b0c rect=(756, 475, 1169, 618)
+--------------------------------------------------------------------------------
+├── Button 'OK' (cid=2) [x=320, y=107, 75x23]
+└── Static 'This vehicle has been processed before with MTA No. 281178- ' (cid=65535) [x=14, y=49, 366x28]
+  -- Visible controls (sorted by y, x) --
+  (y=  49, x=  14,  366x28 ) cls='Static'                     cid=65535  en=True  hwnd=0xb0bb6    text='This vehicle has been processed before with MTA No. 281178- Previous r'
+  (y= 107, x= 320,   75x23 ) cls='Button'                     cid=2      en=True  hwnd=0x100b80   text='OK'
+[14:15:34.9] FOCUS: form='carsplus(v3.43.1) -' cls='Button' cid=2 rel=(x=320, y=107, 75x23) text='OK'
+[14:15:36.0] FOCUS: form='Pickups' cls='TG60.ApexGridOleDB32.20' cid=1 rel=(x=9, y=127, 782x207) text=''
+
+--------------------------------------------------------------------------------
+[14:15:36.5] OPENED Modal/Popup: title='' cls='ListBorder' hwnd=0x130b80 rect=(1277, 518, 1330, 585)
+--------------------------------------------------------------------------------
+├── ComboLBox (cid=60134) [x=1, y=1, 36x65]
+└── ScrollBar [x=37, y=1, 17x67]
+  -- Visible controls (sorted by y, x) --
+  (y=   1, x=   1,   36x65 ) cls='ComboLBox'                  cid=60134  en=True  hwnd=0x2402b0   text=''
+  (y=   1, x=  37,   17x67 ) cls='ScrollBar'                  cid=0      en=True  hwnd=0x1a0668   text=''
+[14:15:36.5] FOCUS: form='Pickups' cls='Edit' cid=12759 rel=(x=719, y=158, 33x14) text=''
+[14:15:37.0] FOCUS: form='Pickups' cls='TG60.ApexGridOleDB32.20' cid=1 rel=(x=9, y=127, 782x207) text=''
+[14:15:40.6] FOCUS: form='Pickups' cls='Edit' cid=12759 rel=(x=50, y=173, 53x14) text=''
+[14:15:43.7] FOCUS: form='Pickups' cls='TG60.ApexGridOleDB32.20' cid=1 rel=(x=9, y=127, 782x207) text=''
+[14:15:46.8] FOCUS: form='Pickups' cls='Edit' cid=12759 rel=(x=108, y=173, 31x14) text=''
+[14:15:47.3] FOCUS: form='Pickups' cls='TG60.ApexGridOleDB32.20' cid=1 rel=(x=9, y=127, 782x207) text=''
+
+--------------------------------------------------------------------------------
+[14:15:49.4] OPENED Modal/Popup: title='' cls='TG60.ApexGridOleDB32.20' hwnd=0xe0444 rect=(702, 533, 797, 597)
+--------------------------------------------------------------------------------
+└── ScrollBar (cid=52506) [x=76, y=2, 17x60]
+  -- Visible controls (sorted by y, x) --
+  (y=   2, x=  76,   17x60 ) cls='ScrollBar'                  cid=52506  en=True  hwnd=0x170aca   text=''
+[14:15:49.4] FOCUS: form='Pickups' cls='Edit' cid=12759 rel=(x=144, y=173, 65x14) text=''
+
+--------------------------------------------------------------------------------
+[14:15:50.9] OPENED Modal/Popup: title='' cls='TG60.ApexGridOleDB32.20' hwnd=0x60bb4 rect=(787, 533, 876, 594)
+--------------------------------------------------------------------------------
+└── ScrollBar (cid=52506) [x=70, y=2, 17x57]
+  -- Visible controls (sorted by y, x) --
+  (y=   2, x=  70,   17x57 ) cls='ScrollBar'                  cid=52506  en=True  hwnd=0x80bb0    text=''
+[14:15:50.9] FOCUS: form='Pickups' cls='Edit' cid=12759 rel=(x=229, y=173, 61x14) text=''
+[14:15:53.0] FOCUS: form='Pickups' cls='TG60.ApexGridOleDB32.20' cid=1 rel=(x=9, y=127, 782x207) text=''
+[14:15:53.5] FOCUS: form='Pickups' cls='Edit' cid=12759 rel=(x=311, y=174, 59x26) text=''
+[14:15:54.5] FOCUS: form='Pickups' cls='TG60.ApexGridOleDB32.20' cid=1 rel=(x=9, y=127, 782x207) text=''
+[14:15:55.0] FOCUS: form='Pickups' cls='Edit' cid=12759 rel=(x=377, y=174, 59x39) text=''
+[14:15:56.1] FOCUS: form='Pickups' cls='TG60.ApexGridOleDB32.20' cid=1 rel=(x=9, y=127, 782x207) text=''
+[14:15:57.1] FOCUS: form='Pickups' cls='Edit' cid=12759 rel=(x=442, y=173, 54x14) text=''
+[14:15:58.1] FOCUS: form='Pickups' cls='TG60.ApexGridOleDB32.20' cid=1 rel=(x=9, y=127, 782x207) text=''
+[14:16:00.2] FOCUS: form='Pickups' cls='Edit' cid=12759 rel=(x=682, y=173, 96x14) text=''
+
+--------------------------------------------------------------------------------
+[14:16:12.5] OPENED Modal/Popup: title='carsplus(v3.43.1) -' cls='#32770' hwnd=0x240b0c rect=(756, 475, 1169, 618)
+--------------------------------------------------------------------------------
+├── Button 'OK' (cid=2) [x=320, y=107, 75x23]
+└── Static 'This vehicle has been processed before with MTA No. 280532- ' (cid=65535) [x=14, y=49, 366x28]
+  -- Visible controls (sorted by y, x) --
+  (y=  49, x=  14,  366x28 ) cls='Static'                     cid=65535  en=True  hwnd=0x130bd0   text='This vehicle has been processed before with MTA No. 280532- Previous r'
+  (y= 107, x= 320,   75x23 ) cls='Button'                     cid=2      en=True  hwnd=0x121196   text='OK'
+[14:16:12.5] FOCUS: form='carsplus(v3.43.1) -' cls='Button' cid=2 rel=(x=320, y=107, 75x23) text='OK'
+
+--------------------------------------------------------------------------------
+[14:16:13.5] OPENED Modal/Popup: title='' cls='ListBorder' hwnd=0x140b80 rect=(1243, 533, 1350, 574)
+--------------------------------------------------------------------------------
+├── ComboLBox (cid=60134) [x=1, y=1, 107x39]
+└── ScrollBar [x=1, y=1, 0x0]
+  -- Visible controls (sorted by y, x) --
+  (y=   1, x=   1,  107x39 ) cls='ComboLBox'                  cid=60134  en=True  hwnd=0x1b0668   text=''
+[14:16:13.5] FOCUS: form='Pickups' cls='Edit' cid=12759 rel=(x=685, y=173, 80x14) text=''
+[14:16:14.0] FOCUS: form='Pickups' cls='TG60.ApexGridOleDB32.20' cid=1 rel=(x=9, y=127, 782x207) text=''
+
+--------------------------------------------------------------------------------
+[14:16:17.6] OPENED Modal/Popup: title='carsplus(v3.43.1) - MTA Numbers' cls='#32770' hwnd=0x160bd0 rect=(755, 449, 1172, 644)
+--------------------------------------------------------------------------------
+├── Button 'OK' (cid=2) [x=324, y=159, 75x23]
+├── Static (cid=20) [x=24, y=49, 32x32]
+└── Static '281829   DC16QZ          18     FORD   FOCUS   SEDAN        ' (cid=65535) [x=65, y=49, 321x80]
+  -- Visible controls (sorted by y, x) --
+  (y=  49, x=  24,   32x32 ) cls='Static'                     cid=20     en=True  hwnd=0x140b40   text=''
+  (y=  49, x=  65,  321x80 ) cls='Static'                     cid=65535  en=True  hwnd=0x110ba0   text='281829   DC16QZ          18     FORD   FOCUS   SEDAN                  '
+  (y= 159, x= 324,   75x23 ) cls='Button'                     cid=2      en=True  hwnd=0x151196   text='OK'
+[14:16:17.6] FOCUS: form='carsplus(v3.43.1) - MTA Numbers' cls='Button' cid=2 rel=(x=324, y=159, 75x23) text='OK'
+
+--------------------------------------------------------------------------------
+[14:16:23.2] OPENED MDI Child: title='' cls='ThunderRT6FormDC' hwnd=0x1702dc rect=(560, 346, 1360, 746)
+--------------------------------------------------------------------------------
+├── SSTabCtlWndClass [x=9, y=103, 792x263]
+│   ├── ThunderRT6TextBox (cid=2) [x=-4884, y=233, 504x47]
+│   ├── ComboBox [x=9, y=103, 0x0]
+│   ├── Edit (cid=1001) [x=12, y=106, 126x15]
+│   ├── AfxOleControl42 [x=9, y=103, 0x0]
+│   ├── AfxOleControl42 [x=9, y=103, 0x0]
+│   ├── AfxOleControl42 [x=9, y=103, 0x0]
+│   ├── AfxOleControl42 [x=9, y=103, 0x0]
+│   ├── AfxOleControl42 [x=9, y=103, 0x0]
+│   ├── AfxOleControl42 [x=9, y=103, 0x0]
+│   ├── AfxOleControl42 [x=9, y=103, 0x0]
+│   ├── AfxOleControl42 [x=9, y=103, 0x0]
+│   ├── TG60.ApexGridOleDB32.20 (cid=1) [x=9, y=127, 782x207]
+│   │   └── ScrollBar (cid=52505) [x=11, y=315, 778x17]
+│   ├── ScrollBar (cid=52505) [x=11, y=315, 778x17]
+│   └── AfxOleControl42 [x=9, y=103, 0x0]
+├── ThunderRT6TextBox (cid=2) [x=-4884, y=233, 504x47]
+├── ComboBox [x=9, y=103, 0x0]
+├── Edit (cid=1001) [x=12, y=106, 126x15]
+├── AfxOleControl42 [x=9, y=103, 0x0]
+├── AfxOleControl42 [x=9, y=103, 0x0]
+├── AfxOleControl42 [x=9, y=103, 0x0]
+├── AfxOleControl42 [x=9, y=103, 0x0]
+├── AfxOleControl42 [x=9, y=103, 0x0]
+├── AfxOleControl42 [x=9, y=103, 0x0]
+├── AfxOleControl42 [x=9, y=103, 0x0]
+├── AfxOleControl42 [x=9, y=103, 0x0]
+├── TG60.ApexGridOleDB32.20 (cid=1) [x=9, y=127, 782x207]
+│   └── ScrollBar (cid=52505) [x=11, y=315, 778x17]
+├── ScrollBar (cid=52505) [x=11, y=315, 778x17]
+├── AfxOleControl42 [x=9, y=103, 0x0]
+├── ThunderRT6CommandButton (cid=3) [x=610, y=371, 65x24]
+├── ThunderRT6CommandButton (cid=4) [x=534, y=371, 65x24]
+├── AfxOleControl42 [x=91, y=56, 147x19]
+├── ComboBox [x=92, y=79, 147x21]
+├── ComboBox [x=516, y=79, 175x21]
+├── ComboBox [x=91, y=33, 147x21]
+├── ComboBox [x=292, y=79, 144x21]
+├── Edit (cid=1001) [x=295, y=82, 121x15]
+├── ComboBox [x=292, y=34, 144x21]
+├── ComboBox [x=516, y=34, 176x21]
+├── DTPicker20WndClass [x=517, y=56, 85x20]
+├── DTPicker20WndClass [x=632, y=55, 70x20]
+│   └── msvb_lib_updown (cid=1000) [x=683, y=57, 18x17]
+└── msvb_lib_updown (cid=1000) [x=683, y=57, 18x17]
+  -- Visible controls (sorted by y, x) --
+  (y=  33, x=  91,  147x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0x110a3a   text=''
+  (y=  34, x= 292,  144x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0xb0b18    text=''
+  (y=  34, x= 516,  176x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0xa0a42    text=''
+  (y=  55, x= 632,   70x20 ) cls='DTPicker20WndClass'         cid=0      en=False hwnd=0x90b94    text=''
+  (y=  56, x=  91,  147x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0x70b98    text=''
+  (y=  56, x= 517,   85x20 ) cls='DTPicker20WndClass'         cid=0      en=False hwnd=0x100a40   text=''
+  (y=  57, x= 683,   18x17 ) cls='msvb_lib_updown'            cid=1000   en=False hwnd=0xe113e    text=''
+  (y=  79, x=  92,  147x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0x70b92    text=''
+  (y=  79, x= 292,  144x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0x22030e   text=''
+  (y=  79, x= 516,  175x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0xe0a46    text=''
+  (y=  82, x= 295,  121x15 ) cls='Edit'                       cid=1001   en=True  hwnd=0xb046c    text=''
+  (y= 103, x=   9,  792x263) cls='SSTabCtlWndClass'           cid=0      en=True  hwnd=0x90a2a    text=''
+  (y= 106, x=  12,  126x15 ) cls='Edit'                       cid=1001   en=True  hwnd=0x60b86    text=''
+  (y= 127, x=   9,  782x207) cls='TG60.ApexGridOleDB32.20'    cid=1      en=True  hwnd=0x190b58   text=''
+  (y= 233, x=-4884,  504x47 ) cls='ThunderRT6TextBox'          cid=2      en=True  hwnd=0xc074c    text=''
+  (y= 315, x=  11,  778x17 ) cls='ScrollBar'                  cid=52505  en=True  hwnd=0x70bb2    text=''
+  (y= 371, x= 534,   65x24 ) cls='ThunderRT6CommandButton'    cid=4      en=False hwnd=0xd0286    text=''
+  (y= 371, x= 610,   65x24 ) cls='ThunderRT6CommandButton'    cid=3      en=True  hwnd=0x60b9e    text=''
+
+--------------------------------------------------------------------------------
+[14:16:23.2] OPENED Modal/Popup: title='' cls='ThunderRT6Main' hwnd=0x413f4 rect=(960, 540, 960, 540)
+--------------------------------------------------------------------------------
+  -- Visible controls (sorted by y, x) --
+  (No visible child controls found.)
+[14:16:23.2] FOCUS: form='' cls='Button' cid=2 rel=(x=311, y=216, 176x23) text='Cancel Printing'
+
+--------------------------------------------------------------------------------
+[14:16:28.9] OPENED Modal/Popup: title='' cls='#32770' hwnd=0x170bd0 rect=(824, 440, 1096, 601)
+--------------------------------------------------------------------------------
+├── Button (cid=2) [x=47, y=122, 176x23]
+├── Static (cid=17057) [x=47, y=75, 173x18]
+└── Static (cid=17154) [x=47, y=46, 173x18]
+  -- Visible controls (sorted by y, x) --
+  (y=  46, x=  47,  173x18 ) cls='Static'                     cid=17154  en=True  hwnd=0x161196   text=''
+  (y=  75, x=  47,  173x18 ) cls='Static'                     cid=17057  en=True  hwnd=0x150b40   text=''
+  (y= 122, x=  47,  176x23 ) cls='Button'                     cid=2      en=True  hwnd=0x120ba0   text=''
+
+--------------------------------------------------------------------------------
+[14:16:29.4] OPENED MDI Child: title='Pickups' cls='ThunderRT6FormDC' hwnd=0x1702dc rect=(560, 346, 1360, 746)
+--------------------------------------------------------------------------------
+├── SSTabCtlWndClass [x=9, y=103, 792x263]
+│   ├── ThunderRT6TextBox (cid=2) [x=116, y=233, 504x47]
+│   ├── ComboBox [x=116, y=129, 149x21]
+│   ├── Edit (cid=1001) [x=119, y=132, 126x15]
+│   ├── AfxOleControl42 [x=391, y=129, 229x19]
+│   ├── AfxOleControl42 [x=391, y=150, 229x19]
+│   ├── AfxOleControl42 [x=391, y=171, 229x19]
+│   ├── AfxOleControl42 [x=391, y=192, 229x19]
+│   ├── AfxOleControl42 [x=391, y=212, 80x19]
+│   ├── AfxOleControl42 [x=540, y=212, 80x19]
+│   ├── AfxOleControl42 [x=116, y=188, 149x19]
+│   ├── AfxOleControl42 [x=116, y=212, 149x19]
+│   ├── TG60.ApexGridOleDB32.20 (cid=1) [x=-4991, y=127, 782x207]
+│   │   └── ScrollBar (cid=52505) [x=-4989, y=315, 778x17]
+│   ├── ScrollBar (cid=52505) [x=-4989, y=315, 778x17]
+│   └── AfxOleControl42 [x=116, y=164, 149x19]
+├── ThunderRT6TextBox (cid=2) [x=116, y=233, 504x47]
+├── ComboBox [x=116, y=129, 149x21]
+├── Edit (cid=1001) [x=119, y=132, 126x15]
+├── AfxOleControl42 [x=391, y=129, 229x19]
+├── AfxOleControl42 [x=391, y=150, 229x19]
+├── AfxOleControl42 [x=391, y=171, 229x19]
+├── AfxOleControl42 [x=391, y=192, 229x19]
+├── AfxOleControl42 [x=391, y=212, 80x19]
+├── AfxOleControl42 [x=540, y=212, 80x19]
+├── AfxOleControl42 [x=116, y=188, 149x19]
+├── AfxOleControl42 [x=116, y=212, 149x19]
+├── TG60.ApexGridOleDB32.20 (cid=1) [x=-4991, y=127, 782x207]
+│   └── ScrollBar (cid=52505) [x=-4989, y=315, 778x17]
+├── ScrollBar (cid=52505) [x=-4989, y=315, 778x17]
+├── AfxOleControl42 [x=116, y=164, 149x19]
+├── ThunderRT6CommandButton '&Cancel' (cid=3) [x=610, y=371, 65x24]
+├── ThunderRT6CommandButton '&OK' (cid=4) [x=534, y=371, 65x24]
+├── AfxOleControl42 [x=91, y=56, 147x19]
+├── ComboBox 'COLLECT' [x=92, y=79, 147x21]
+├── ComboBox 'PURCHASE' [x=516, y=79, 175x21]
+├── ComboBox 'PRIVATE' [x=91, y=33, 147x21]
+├── ComboBox [x=292, y=79, 144x21]
+├── Edit (cid=1001) [x=295, y=82, 121x15]
+├── ComboBox 'VEHICLES' [x=292, y=34, 144x21]
+├── ComboBox 'VEHICLE' [x=516, y=34, 176x21]
+├── DTPicker20WndClass '4/12/2026' [x=517, y=56, 85x20]
+├── DTPicker20WndClass '12:00 AM' [x=632, y=55, 70x20]
+│   └── msvb_lib_updown (cid=1000) [x=683, y=57, 18x17]
+└── msvb_lib_updown (cid=1000) [x=683, y=57, 18x17]
+  -- Visible controls (sorted by y, x) --
+  (y=  33, x=  91,  147x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0x110a3a   text='PRIVATE'
+  (y=  34, x= 292,  144x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0xb0b18    text='VEHICLES'
+  (y=  34, x= 516,  176x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0xa0a42    text='VEHICLE'
+  (y=  55, x= 632,   70x20 ) cls='DTPicker20WndClass'         cid=0      en=False hwnd=0x90b94    text='12:00 AM'
+  (y=  56, x=  91,  147x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0x70b98    text=''
+  (y=  56, x= 517,   85x20 ) cls='DTPicker20WndClass'         cid=0      en=False hwnd=0x100a40   text='4/12/2026'
+  (y=  57, x= 683,   18x17 ) cls='msvb_lib_updown'            cid=1000   en=False hwnd=0xe113e    text=''
+  (y=  79, x=  92,  147x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0x70b92    text='COLLECT'
+  (y=  79, x= 292,  144x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0x22030e   text=''
+  (y=  79, x= 516,  175x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0xe0a46    text='PURCHASE'
+  (y=  82, x= 295,  121x15 ) cls='Edit'                       cid=1001   en=True  hwnd=0xb046c    text=''
+  (y= 103, x=   9,  792x263) cls='SSTabCtlWndClass'           cid=0      en=True  hwnd=0x90a2a    text=''
+  (y= 127, x=-4991,  782x207) cls='TG60.ApexGridOleDB32.20'    cid=1      en=True  hwnd=0x190b58   text=''
+  (y= 129, x= 116,  149x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0xf0b36    text=''
+  (y= 129, x= 391,  229x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xc066c    text=''
+  (y= 132, x= 119,  126x15 ) cls='Edit'                       cid=1001   en=True  hwnd=0x60b86    text=''
+  (y= 150, x= 391,  229x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xb0a26    text=''
+  (y= 164, x= 116,  149x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0x90a30    text=''
+  (y= 171, x= 391,  229x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0x90ba2    text=''
+  (y= 188, x= 116,  149x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0x1510f4   text=''
+  (y= 192, x= 391,  229x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xf00d2    text=''
+  (y= 212, x= 116,  149x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0x120676   text=''
+  (y= 212, x= 391,   80x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xf0058    text=''
+  (y= 212, x= 540,   80x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xa0aa8    text=''
+  (y= 233, x= 116,  504x47 ) cls='ThunderRT6TextBox'          cid=2      en=True  hwnd=0xc074c    text=''
+  (y= 315, x=-4989,  778x17 ) cls='ScrollBar'                  cid=52505  en=True  hwnd=0x70bb2    text=''
+  (y= 371, x= 534,   65x24 ) cls='ThunderRT6CommandButton'    cid=4      en=True  hwnd=0xd0286    text='&OK'
+  (y= 371, x= 610,   65x24 ) cls='ThunderRT6CommandButton'    cid=3      en=True  hwnd=0x60b9e    text='&Cancel'
+
+--------------------------------------------------------------------------------
+[14:16:29.4] OPENED Modal/Popup: title='CarsPlus' cls='ThunderRT6Main' hwnd=0x413f4 rect=(960, 540, 960, 540)
+--------------------------------------------------------------------------------
+  -- Visible controls (sorted by y, x) --
+  (No visible child controls found.)
+[14:16:29.4] FOCUS: form='Pickups' cls='ComboBox' cid=0 rel=(x=91, y=33, 147x21) text=''
+
+--------------------------------------------------------------------------------
+[14:16:31.5] OPENED Modal/Popup: title='' cls='#32768' hwnd=0x171196 rect=(32, 42, 226, 356)
+--------------------------------------------------------------------------------
+  -- Visible controls (sorted by y, x) --
+  (No visible child controls found.)
+
+--------------------------------------------------------------------------------
+[14:16:31.5] OPENED Modal/Popup: title='' cls='SysShadow' hwnd=0x160b40 rect=(32, 42, 231, 361)
+--------------------------------------------------------------------------------
+  -- Visible controls (sorted by y, x) --
+  (No visible child controls found.)
+[14:16:31.5] FOCUS: form='CarsPlus - Valley Motor Auctions Pty Ltd - v3.43.1' cls='ThunderRT6MDIForm' cid=91664 rel=(x=0, y=0, 1936x1056) text='CarsPlus - Valley Motor Auctions Pty Ltd - v3.43.1'
+
+--------------------------------------------------------------------------------
+[14:16:32.0] OPENED Modal/Popup: title='' cls='#32768' hwnd=0x130ba0 rect=(220, 86, 466, 180)
+--------------------------------------------------------------------------------
+  -- Visible controls (sorted by y, x) --
+  (No visible child controls found.)
+
+--------------------------------------------------------------------------------
+[14:16:32.0] OPENED Modal/Popup: title='' cls='SysShadow' hwnd=0x1a11cc rect=(220, 86, 471, 185)
+--------------------------------------------------------------------------------
+  -- Visible controls (sorted by y, x) --
+  (No visible child controls found.)
+
+--------------------------------------------------------------------------------
+[14:16:33.0] OPENED MDI Child: title='Vehicle - PPSR - Create Batch' cls='ThunderRT6FormDC' hwnd=0x181196 rect=(527, 288, 1394, 803)
+--------------------------------------------------------------------------------
+├── ThunderRT6Frame 'Batch Type' (cid=1) [x=12, y=105, 845x51]
+│   ├── ThunderRT6CommandButton '&Get Batch' (cid=5) [x=736, y=122, 110x24]
+│   ├── ComboBox 'ITEMS RECEIVED' [x=23, y=122, 182x21]
+│   └── Edit 'ITEMS RECEIVED' (cid=1001) [x=26, y=125, 159x15]
+├── ThunderRT6CommandButton '&Get Batch' (cid=5) [x=736, y=122, 110x24]
+├── ComboBox 'ITEMS RECEIVED' [x=23, y=122, 182x21]
+├── Edit 'ITEMS RECEIVED' (cid=1001) [x=26, y=125, 159x15]
+├── ThunderRT6Frame (cid=9) [x=278, y=39, 321x61]
+│   ├── ThunderRT6OptionButton 'Manual Batch' (cid=10) [x=443, y=56, 147x33]
+│   └── ThunderRT6OptionButton 'Automatic Batch' (cid=11) [x=294, y=56, 147x33]
+├── ThunderRT6OptionButton 'Manual Batch' (cid=10) [x=443, y=56, 147x33]
+├── ThunderRT6OptionButton 'Automatic Batch' (cid=11) [x=294, y=56, 147x33]
+├── ThunderRT6CommandButton '&Cancel' (cid=12) [x=793, y=480, 65x24]
+├── ThunderRT6CommandButton '&OK' (cid=13) [x=716, y=480, 65x24]
+├── TG60.ApexGridOleDB32.20 (cid=1) [x=10, y=160, 850x315]
+└── AfxOleControl42 [x=29, y=547, 144x19]
+  -- Visible controls (sorted by y, x) --
+  (y=  39, x= 278,  321x61 ) cls='ThunderRT6Frame'            cid=9      en=True  hwnd=0x150e78   text=''
+  (y=  56, x= 294,  147x33 ) cls='ThunderRT6OptionButton'     cid=11     en=True  hwnd=0x911e2    text='Automatic Batch'
+  (y=  56, x= 443,  147x33 ) cls='ThunderRT6OptionButton'     cid=10     en=True  hwnd=0x180f28   text='Manual Batch'
+  (y= 105, x=  12,  845x51 ) cls='ThunderRT6Frame'            cid=1      en=True  hwnd=0x140ba0   text='Batch Type'
+  (y= 122, x=  23,  182x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0xb1156    text='ITEMS RECEIVED'
+  (y= 122, x= 736,  110x24 ) cls='ThunderRT6CommandButton'    cid=5      en=True  hwnd=0x250a76   text='&Get Batch'
+  (y= 125, x=  26,  159x15 ) cls='Edit'                       cid=1001   en=True  hwnd=0x811ea    text='ITEMS RECEIVED'
+  (y= 160, x=  10,  850x315) cls='TG60.ApexGridOleDB32.20'    cid=1      en=True  hwnd=0x811de    text=''
+  (y= 480, x= 716,   65x24 ) cls='ThunderRT6CommandButton'    cid=13     en=True  hwnd=0x1b1098   text='&OK'
+  (y= 480, x= 793,   65x24 ) cls='ThunderRT6CommandButton'    cid=12     en=True  hwnd=0xc0684    text='&Cancel'
+  (y= 547, x=  29,  144x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0x100300   text=''
+[14:16:33.0] FOCUS: form='Vehicle - PPSR - Create Batch' cls='TG60.ApexGridOleDB32.20' cid=1 rel=(x=10, y=160, 850x315) text=''
+[14:16:34.6] FOCUS: form='Vehicle - PPSR - Create Batch' cls='AfxOleControl42' cid=0 rel=(x=108, y=123, 94x19) text='0'
+[14:16:47.5] FOCUS: form='Vehicle - PPSR - Create Batch' cls='ThunderRT6CommandButton' cid=13 rel=(x=716, y=480, 65x24) text='&OK'
+
+--------------------------------------------------------------------------------
+[14:16:48.4] OPENED MDI Child: title='PPSR - Batch Details' cls='ThunderRT6FormDC' hwnd=0x191196 rect=(460, 246, 1460, 846)
+--------------------------------------------------------------------------------
+├── ThunderRT6CommandButton 'Print Certificates' (cid=1) [x=798, y=32, 99x50]
+├── ThunderRT6CommandButton '&Refresh' (cid=2) [x=832, y=565, 65x24]
+├── ThunderRT6CommandButton '&Cancel' (cid=3) [x=907, y=565, 65x24]
+├── ThunderRT6CommandButton (cid=4) [x=658, y=32, 136x50]
+├── ThunderRT6Frame (cid=5) [x=13, y=32, 636x48]
+│   └── AfxOleControl42 [x=84, y=49, 120x19]
+├── AfxOleControl42 [x=84, y=49, 120x19]
+├── TG60.ApexGridOleDB32.20 (cid=1) [x=11, y=91, 978x468]
+│   └── ScrollBar (cid=52505) [x=13, y=540, 974x17]
+└── ScrollBar (cid=52505) [x=13, y=540, 974x17]
+  -- Visible controls (sorted by y, x) --
+  (y=  32, x=  13,  636x48 ) cls='ThunderRT6Frame'            cid=5      en=True  hwnd=0x911de    text=''
+  (y=  32, x= 658,  136x50 ) cls='ThunderRT6CommandButton'    cid=4      en=True  hwnd=0x27015a   text=''
+  (y=  32, x= 798,   99x50 ) cls='ThunderRT6CommandButton'    cid=1      en=False hwnd=0xa0a44    text='Print Certificates'
+  (y=  49, x=  84,  120x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xa0a4a    text=''
+  (y=  91, x=  11,  978x468) cls='TG60.ApexGridOleDB32.20'    cid=1      en=True  hwnd=0x28128a   text=''
+  (y= 540, x=  13,  974x17 ) cls='ScrollBar'                  cid=52505  en=True  hwnd=0x2a0b0c   text=''
+  (y= 565, x= 832,   65x24 ) cls='ThunderRT6CommandButton'    cid=2      en=True  hwnd=0xb0bdc    text='&Refresh'
+  (y= 565, x= 907,   65x24 ) cls='ThunderRT6CommandButton'    cid=3      en=True  hwnd=0x811ee    text='&Cancel'
+[14:16:48.4] FOCUS: form='PPSR - Batch Details' cls='AfxOleControl42' cid=0 rel=(x=84, y=49, 120x19) text=''
+
+--------------------------------------------------------------------------------
+[14:17:03.3] OPENED Modal/Popup: title='' cls='#32768' hwnd=0x9075e rect=(32, 42, 226, 356)
+--------------------------------------------------------------------------------
+  -- Visible controls (sorted by y, x) --
+  (No visible child controls found.)
+
+--------------------------------------------------------------------------------
+[14:17:03.3] OPENED Modal/Popup: title='' cls='SysShadow' hwnd=0x100e3a rect=(32, 42, 231, 361)
+--------------------------------------------------------------------------------
+  -- Visible controls (sorted by y, x) --
+  (No visible child controls found.)
+
+--------------------------------------------------------------------------------
+[14:17:04.4] OPENED Modal/Popup: title='' cls='#32768' hwnd=0x1f0bfe rect=(220, 130, 480, 290)
+--------------------------------------------------------------------------------
+  -- Visible controls (sorted by y, x) --
+  (No visible child controls found.)
+
+--------------------------------------------------------------------------------
+[14:17:04.4] OPENED Modal/Popup: title='' cls='SysShadow' hwnd=0x80f74 rect=(220, 130, 485, 295)
+--------------------------------------------------------------------------------
+  -- Visible controls (sorted by y, x) --
+  (No visible child controls found.)
+[14:17:05.4] FOCUS: form='Pickups' cls='ComboBox' cid=0 rel=(x=91, y=33, 147x21) text=''
+[14:17:07.0] FOCUS: form='CarsPlus - Valley Motor Auctions Pty Ltd - v3.43.1' cls='MDIClient' cid=3244 rel=(x=8, y=79, 1920x949) text=''
+
+--------------------------------------------------------------------------------
+[14:17:08.0] OPENED Modal/Popup: title='' cls='#32768' hwnd=0x1802dc rect=(32, 42, 226, 356)
+--------------------------------------------------------------------------------
+  -- Visible controls (sorted by y, x) --
+  (No visible child controls found.)
+
+--------------------------------------------------------------------------------
+[14:17:08.0] OPENED Modal/Popup: title='' cls='SysShadow' hwnd=0x100bc6 rect=(32, 42, 231, 361)
+--------------------------------------------------------------------------------
+  -- Visible controls (sorted by y, x) --
+  (No visible child controls found.)
+
+--------------------------------------------------------------------------------
+[14:17:09.0] OPENED Modal/Popup: title='' cls='#32768' hwnd=0xa0b94 rect=(220, 130, 480, 290)
+--------------------------------------------------------------------------------
+  -- Visible controls (sorted by y, x) --
+  (No visible child controls found.)
+
+--------------------------------------------------------------------------------
+[14:17:09.0] OPENED Modal/Popup: title='' cls='SysShadow' hwnd=0xf113e rect=(220, 130, 485, 295)
+--------------------------------------------------------------------------------
+  -- Visible controls (sorted by y, x) --
+  (No visible child controls found.)
+
+--------------------------------------------------------------------------------
+[14:17:09.6] OPENED MDI Child: title='Payments' cls='ThunderRT6FormDC' hwnd=0x1902dc rect=(653, 344, 1268, 748)
+--------------------------------------------------------------------------------
+├── ThunderRT6CommandButton (cid=1) [x=400, y=366, 35x25]
+├── ThunderRT6CommandButton '&OK' (cid=2) [x=448, y=367, 65x24]
+├── ThunderRT6Frame 'Allocated' (cid=4) [x=408, y=33, 201x133]
+│   ├── AfxOleControl42 '0.00' [x=516, y=49, 80x19]
+│   ├── AfxOleControl42 '0.00' [x=516, y=70, 80x20]
+│   ├── AfxOleControl42 '0.00' [x=516, y=92, 80x19]
+│   ├── AfxOleControl42 '0.00' [x=516, y=113, 80x19]
+│   └── AfxOleControl42 '0.00' [x=516, y=137, 80x19]
+├── AfxOleControl42 '0.00' [x=516, y=49, 80x19]
+├── AfxOleControl42 '0.00' [x=516, y=70, 80x20]
+├── AfxOleControl42 '0.00' [x=516, y=92, 80x19]
+├── AfxOleControl42 '0.00' [x=516, y=113, 80x19]
+├── AfxOleControl42 '0.00' [x=516, y=137, 80x19]
+├── ComboBox 'ACCOUNT' [x=120, y=35, 146x21]
+├── Edit 'ACCOUNT' (cid=1001) [x=123, y=38, 123x15]
+├── ThunderRT6CommandButton '&Cancel' (cid=5) [x=524, y=367, 65x24]
+├── ComboBox 'PRINT CHEQUE' [x=120, y=168, 146x21]
+├── Edit 'PRINT CHEQUE' (cid=1001) [x=123, y=171, 123x15]
+├── AfxOleControl42 [x=120, y=84, 146x19]
+├── AfxOleControl42 [x=120, y=195, 254x19]
+├── AfxOleControl42 [x=120, y=270, 254x19]
+├── AfxOleControl42 [x=120, y=295, 150x19]
+├── AfxOleControl42 '0.00' [x=120, y=371, 80x19]
+├── AfxOleControl42 [x=120, y=220, 254x19]
+├── AfxOleControl42 [x=120, y=245, 254x19]
+├── AfxOleControl42 [x=120, y=320, 150x19]
+├── AfxOleControl42 '0' [x=120, y=345, 80x19]
+├── ComboBox 'GENERAL LEDGER' [x=120, y=59, 146x21]
+└── Edit 'GENERAL LEDGER' (cid=1001) [x=123, y=62, 123x15]
+  -- Visible controls (sorted by y, x) --
+  (y=  33, x= 408,  201x133) cls='ThunderRT6Frame'            cid=4      en=True  hwnd=0x110a40   text='Allocated'
+  (y=  35, x= 120,  146x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0x180aca   text='ACCOUNT'
+  (y=  38, x= 123,  123x15 ) cls='Edit'                       cid=1001   en=True  hwnd=0xa0ba4    text='ACCOUNT'
+  (y=  49, x= 516,   80x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xb0a42    text='0.00'
+  (y=  59, x= 120,  146x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0x90bb0    text='GENERAL LEDGER'
+  (y=  62, x= 123,  123x15 ) cls='Edit'                       cid=1001   en=True  hwnd=0x1b0724   text='GENERAL LEDGER'
+  (y=  70, x= 516,   80x20 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0x170b5a   text='0.00'
+  (y=  84, x= 120,  146x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0x170bd4   text=''
+  (y=  92, x= 516,   80x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xc0b18    text='0.00'
+  (y= 113, x= 516,   80x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xc0ba8    text='0.00'
+  (y= 137, x= 516,   80x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xf0444    text='0.00'
+  (y= 168, x= 120,  146x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0xb0aa2    text='PRINT CHEQUE'
+  (y= 171, x= 123,  123x15 ) cls='Edit'                       cid=1001   en=True  hwnd=0x120a3a   text='PRINT CHEQUE'
+  (y= 195, x= 120,  254x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xf0a46    text=''
+  (y= 220, x= 120,  254x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0x80b98    text=''
+  (y= 245, x= 120,  254x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xe0286    text=''
+  (y= 270, x= 120,  254x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0x180114   text=''
+  (y= 295, x= 120,  150x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0x80b92    text=''
+  (y= 320, x= 120,  150x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0x70b9e    text=''
+  (y= 345, x= 120,   80x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0x70bb4    text='0'
+  (y= 366, x= 400,   35x25 ) cls='ThunderRT6CommandButton'    cid=1      en=True  hwnd=0xb0b94    text=''
+  (y= 367, x= 448,   65x24 ) cls='ThunderRT6CommandButton'    cid=2      en=True  hwnd=0x110bc6   text='&OK'
+  (y= 367, x= 524,   65x24 ) cls='ThunderRT6CommandButton'    cid=5      en=True  hwnd=0x23030e   text='&Cancel'
+  (y= 371, x= 120,   80x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0x1b1142   text='0.00'
+[14:17:09.6] FOCUS: form='Payments' cls='Edit' cid=1001 rel=(x=123, y=38, 123x15) text=''
+[14:17:12.1] FOCUS: form='CarsPlus - Valley Motor Auctions Pty Ltd - v3.43.1' cls='MDIClient' cid=3244 rel=(x=8, y=79, 1920x949) text=''
+
+--------------------------------------------------------------------------------
+[14:17:13.1] OPENED Modal/Popup: title='' cls='#32768' hwnd=0x7077a rect=(32, 42, 226, 356)
+--------------------------------------------------------------------------------
+  -- Visible controls (sorted by y, x) --
+  (No visible child controls found.)
+
+--------------------------------------------------------------------------------
+[14:17:13.1] OPENED Modal/Popup: title='' cls='SysShadow' hwnd=0x90f5a rect=(32, 42, 231, 361)
+--------------------------------------------------------------------------------
+  -- Visible controls (sorted by y, x) --
+  (No visible child controls found.)
+
+--------------------------------------------------------------------------------
+[14:17:13.6] OPENED Modal/Popup: title='' cls='#32768' hwnd=0x120128 rect=(220, 130, 480, 290)
+--------------------------------------------------------------------------------
+  -- Visible controls (sorted by y, x) --
+  (No visible child controls found.)
+
+--------------------------------------------------------------------------------
+[14:17:13.6] OPENED Modal/Popup: title='' cls='SysShadow' hwnd=0x1a02dc rect=(220, 130, 485, 295)
+--------------------------------------------------------------------------------
+  -- Visible controls (sorted by y, x) --
+  (No visible child controls found.)
+
+--------------------------------------------------------------------------------
+[14:17:15.2] OPENED MDI Child: title='Alter Payment Status - Change' cls='ThunderRT6FormDC' hwnd=0x8077a rect=(612, 368, 1308, 722)
+--------------------------------------------------------------------------------
+├── ThunderRT6CommandButton (cid=1) [x=16, y=319, 35x25]
+├── ThunderRT6Frame 'Update status' (cid=2) [x=286, y=136, 398x170]
+│   ├── ThunderRT6TextBox (cid=3) [x=558, y=160, 113x21]
+│   ├── ThunderRT6CommandButton 'Update' (cid=4) [x=412, y=261, 91x21]
+│   ├── ComboBox [x=413, y=160, 85x21]
+│   ├── ComboBox [x=413, y=186, 85x21]
+│   ├── ComboBox [x=413, y=211, 85x21]
+│   └── ComboBox 'CLEARED' [x=413, y=235, 152x21]
+├── ThunderRT6TextBox (cid=3) [x=558, y=160, 113x21]
+├── ThunderRT6CommandButton 'Update' (cid=4) [x=412, y=261, 91x21]
+├── ComboBox [x=413, y=160, 85x21]
+├── ComboBox [x=413, y=186, 85x21]
+├── ComboBox [x=413, y=211, 85x21]
+├── ComboBox 'CLEARED' [x=413, y=235, 152x21]
+├── ThunderRT6Frame 'Customer' (cid=5) [x=13, y=229, 269x77]
+├── ThunderRT6Frame 'Vendor' (cid=6) [x=13, y=136, 269x86]
+├── ThunderRT6Frame (cid=7) [x=12, y=30, 547x53]
+│   ├── AfxOleControl42 '0' [x=21, y=57, 94x19]
+│   ├── AfxOleControl42 [x=164, y=57, 137x19]
+│   └── AfxOleControl42 [x=342, y=56, 144x19]
+├── AfxOleControl42 '0' [x=21, y=57, 94x19]
+├── AfxOleControl42 [x=164, y=57, 137x19]
+├── AfxOleControl42 [x=342, y=56, 144x19]
+├── ThunderRT6CommandButton '&Cancel' (cid=8) [x=619, y=320, 65x24]
+├── ThunderRT6CommandButton '&OK' (cid=9) [x=529, y=320, 65x24]
+├── ComboBox 'COLLECT' [x=123, y=111, 201x21]
+├── Edit 'COLLECT' (cid=1001) [x=126, y=114, 178x15]
+└── AfxOleControl42 [x=395, y=111, 161x21]
+  -- Visible controls (sorted by y, x) --
+  (y=  30, x=  12,  547x53 ) cls='ThunderRT6Frame'            cid=7      en=True  hwnd=0x100a46   text=''
+  (y=  56, x= 342,  144x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xd046c    text=''
+  (y=  57, x=  21,   94x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0x180bd4   text='0'
+  (y=  57, x= 164,  137x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xc0aa2    text=''
+  (y= 111, x= 123,  201x21 ) cls='ComboBox'                   cid=0      en=False hwnd=0x190aca   text='COLLECT'
+  (y= 111, x= 395,  161x21 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0x120a40   text=''
+  (y= 114, x= 126,  178x15 ) cls='Edit'                       cid=1001   en=False hwnd=0xb0ba4    text='COLLECT'
+  (y= 136, x=  13,  269x86 ) cls='ThunderRT6Frame'            cid=6      en=True  hwnd=0x190114   text='Vendor'
+  (y= 136, x= 286,  398x170) cls='ThunderRT6Frame'            cid=2      en=True  hwnd=0xa0f5a    text='Update status'
+  (y= 160, x= 413,   85x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0xa0bb0    text=''
+  (y= 160, x= 558,  113x21 ) cls='ThunderRT6TextBox'          cid=3      en=True  hwnd=0x1b02dc   text=''
+  (y= 186, x= 413,   85x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0x1c0724   text=''
+  (y= 211, x= 413,   85x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0x80b9e    text=''
+  (y= 229, x=  13,  269x77 ) cls='ThunderRT6Frame'            cid=5      en=True  hwnd=0x90b92    text='Customer'
+  (y= 235, x= 413,  152x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0x90b98    text='CLEARED'
+  (y= 261, x= 412,   91x21 ) cls='ThunderRT6CommandButton'    cid=4      en=True  hwnd=0x150b66   text='Update'
+  (y= 319, x=  16,   35x25 ) cls='ThunderRT6CommandButton'    cid=1      en=True  hwnd=0x130128   text=''
+  (y= 320, x= 529,   65x24 ) cls='ThunderRT6CommandButton'    cid=9      en=True  hwnd=0x24030e   text='&OK'
+  (y= 320, x= 619,   65x24 ) cls='ThunderRT6CommandButton'    cid=8      en=True  hwnd=0x130a3a   text='&Cancel'
+[14:17:15.2] FOCUS: form='Alter Payment Status - Change' cls='ComboBox' cid=0 rel=(x=413, y=160, 85x21) text=''
+
+--------------------------------------------------------------------------------
+[14:17:18.3] OPENED MDI Child: title='Alter Payment Status - Select' cls='ThunderRT6FormDC' hwnd=0x8077a rect=(612, 368, 1308, 722)
+--------------------------------------------------------------------------------
+├── ThunderRT6CommandButton (cid=1) [x=16, y=319, 35x25]
+├── ThunderRT6Frame 'Update status' (cid=2) [x=286, y=136, 398x170]
+│   ├── ThunderRT6TextBox (cid=3) [x=558, y=160, 113x21]
+│   ├── ThunderRT6CommandButton 'Update' (cid=4) [x=412, y=261, 91x21]
+│   ├── ComboBox [x=413, y=160, 85x21]
+│   ├── ComboBox [x=413, y=186, 85x21]
+│   ├── ComboBox [x=413, y=211, 85x21]
+│   └── ComboBox 'CLEARED' [x=413, y=235, 152x21]
+├── ThunderRT6TextBox (cid=3) [x=558, y=160, 113x21]
+├── ThunderRT6CommandButton 'Update' (cid=4) [x=412, y=261, 91x21]
+├── ComboBox [x=413, y=160, 85x21]
+├── ComboBox [x=413, y=186, 85x21]
+├── ComboBox [x=413, y=211, 85x21]
+├── ComboBox 'CLEARED' [x=413, y=235, 152x21]
+├── ThunderRT6Frame 'Customer' (cid=5) [x=13, y=229, 269x77]
+├── ThunderRT6Frame 'Vendor' (cid=6) [x=13, y=136, 269x86]
+├── ThunderRT6Frame (cid=7) [x=12, y=30, 547x53]
+│   ├── AfxOleControl42 '0' [x=21, y=57, 94x19]
+│   ├── AfxOleControl42 [x=164, y=57, 137x19]
+│   └── AfxOleControl42 [x=342, y=56, 144x19]
+├── AfxOleControl42 '0' [x=21, y=57, 94x19]
+├── AfxOleControl42 [x=164, y=57, 137x19]
+├── AfxOleControl42 [x=342, y=56, 144x19]
+├── ThunderRT6CommandButton '&Cancel' (cid=8) [x=619, y=320, 65x24]
+├── ThunderRT6CommandButton '&OK' (cid=9) [x=529, y=320, 65x24]
+├── ComboBox [x=123, y=111, 201x21]
+├── Edit (cid=1001) [x=126, y=114, 178x15]
+└── AfxOleControl42 [x=395, y=111, 161x21]
+  -- Visible controls (sorted by y, x) --
+  (y=  30, x=  12,  547x53 ) cls='ThunderRT6Frame'            cid=7      en=True  hwnd=0x100a46   text=''
+  (y=  56, x= 342,  144x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xd046c    text=''
+  (y=  57, x=  21,   94x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0x180bd4   text='0'
+  (y=  57, x= 164,  137x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xc0aa2    text=''
+  (y= 111, x= 123,  201x21 ) cls='ComboBox'                   cid=0      en=False hwnd=0x190aca   text=''
+  (y= 111, x= 395,  161x21 ) cls='AfxOleControl42'            cid=0      en=False hwnd=0x120a40   text=''
+  (y= 114, x= 126,  178x15 ) cls='Edit'                       cid=1001   en=False hwnd=0xb0ba4    text=''
+  (y= 136, x=  13,  269x86 ) cls='ThunderRT6Frame'            cid=6      en=False hwnd=0x190114   text='Vendor'
+  (y= 136, x= 286,  398x170) cls='ThunderRT6Frame'            cid=2      en=False hwnd=0xa0f5a    text='Update status'
+  (y= 160, x= 413,   85x21 ) cls='ComboBox'                   cid=0      en=False hwnd=0xa0bb0    text=''
+  (y= 160, x= 558,  113x21 ) cls='ThunderRT6TextBox'          cid=3      en=False hwnd=0x1b02dc   text=''
+  (y= 186, x= 413,   85x21 ) cls='ComboBox'                   cid=0      en=False hwnd=0x1c0724   text=''
+  (y= 211, x= 413,   85x21 ) cls='ComboBox'                   cid=0      en=False hwnd=0x80b9e    text=''
+  (y= 229, x=  13,  269x77 ) cls='ThunderRT6Frame'            cid=5      en=False hwnd=0x90b92    text='Customer'
+  (y= 235, x= 413,  152x21 ) cls='ComboBox'                   cid=0      en=False hwnd=0x90b98    text='CLEARED'
+  (y= 261, x= 412,   91x21 ) cls='ThunderRT6CommandButton'    cid=4      en=False hwnd=0x150b66   text='Update'
+  (y= 319, x=  16,   35x25 ) cls='ThunderRT6CommandButton'    cid=1      en=False hwnd=0x130128   text=''
+  (y= 320, x= 529,   65x24 ) cls='ThunderRT6CommandButton'    cid=9      en=True  hwnd=0x24030e   text='&OK'
+  (y= 320, x= 619,   65x24 ) cls='ThunderRT6CommandButton'    cid=8      en=True  hwnd=0x130a3a   text='&Cancel'
+[14:17:18.3] FOCUS: form='Alter Payment Status - Select' cls='AfxOleControl42' cid=0 rel=(x=21, y=57, 94x19) text='0'
+
+--------------------------------------------------------------------------------
+[14:17:20.9] OPENED MDI Child: title='Alter Payment Status - Change' cls='ThunderRT6FormDC' hwnd=0x8077a rect=(612, 368, 1308, 722)
+--------------------------------------------------------------------------------
+├── ThunderRT6CommandButton (cid=1) [x=16, y=319, 35x25]
+├── ThunderRT6Frame 'Update status' (cid=2) [x=286, y=136, 398x170]
+│   ├── ThunderRT6TextBox (cid=3) [x=558, y=160, 113x21]
+│   ├── ThunderRT6CommandButton 'Update' (cid=4) [x=412, y=261, 91x21]
+│   ├── ComboBox [x=413, y=160, 85x21]
+│   ├── ComboBox [x=413, y=186, 85x21]
+│   ├── ComboBox [x=413, y=211, 85x21]
+│   └── ComboBox 'CLEARED' [x=413, y=235, 152x21]
+├── ThunderRT6TextBox (cid=3) [x=558, y=160, 113x21]
+├── ThunderRT6CommandButton 'Update' (cid=4) [x=412, y=261, 91x21]
+├── ComboBox [x=413, y=160, 85x21]
+├── ComboBox [x=413, y=186, 85x21]
+├── ComboBox [x=413, y=211, 85x21]
+├── ComboBox 'CLEARED' [x=413, y=235, 152x21]
+├── ThunderRT6Frame 'Customer' (cid=5) [x=13, y=229, 269x77]
+├── ThunderRT6Frame 'Vendor' (cid=6) [x=13, y=136, 269x86]
+├── ThunderRT6Frame (cid=7) [x=12, y=30, 547x53]
+│   ├── AfxOleControl42 '0' [x=21, y=57, 94x19]
+│   ├── AfxOleControl42 [x=164, y=57, 137x19]
+│   └── AfxOleControl42 [x=342, y=56, 144x19]
+├── AfxOleControl42 '0' [x=21, y=57, 94x19]
+├── AfxOleControl42 [x=164, y=57, 137x19]
+├── AfxOleControl42 [x=342, y=56, 144x19]
+├── ThunderRT6CommandButton '&Cancel' (cid=8) [x=619, y=320, 65x24]
+├── ThunderRT6CommandButton '&OK' (cid=9) [x=529, y=320, 65x24]
+├── ComboBox 'COLLECT' [x=123, y=111, 201x21]
+├── Edit 'COLLECT' (cid=1001) [x=126, y=114, 178x15]
+└── AfxOleControl42 [x=395, y=111, 161x21]
+  -- Visible controls (sorted by y, x) --
+  (y=  30, x=  12,  547x53 ) cls='ThunderRT6Frame'            cid=7      en=True  hwnd=0x100a46   text=''
+  (y=  56, x= 342,  144x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xd046c    text=''
+  (y=  57, x=  21,   94x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0x180bd4   text='0'
+  (y=  57, x= 164,  137x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xc0aa2    text=''
+  (y= 111, x= 123,  201x21 ) cls='ComboBox'                   cid=0      en=False hwnd=0x190aca   text='COLLECT'
+  (y= 111, x= 395,  161x21 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0x120a40   text=''
+  (y= 114, x= 126,  178x15 ) cls='Edit'                       cid=1001   en=False hwnd=0xb0ba4    text='COLLECT'
+  (y= 136, x=  13,  269x86 ) cls='ThunderRT6Frame'            cid=6      en=True  hwnd=0x190114   text='Vendor'
+  (y= 136, x= 286,  398x170) cls='ThunderRT6Frame'            cid=2      en=True  hwnd=0xa0f5a    text='Update status'
+  (y= 160, x= 413,   85x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0xa0bb0    text=''
+  (y= 160, x= 558,  113x21 ) cls='ThunderRT6TextBox'          cid=3      en=True  hwnd=0x1b02dc   text=''
+  (y= 186, x= 413,   85x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0x1c0724   text=''
+  (y= 211, x= 413,   85x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0x80b9e    text=''
+  (y= 229, x=  13,  269x77 ) cls='ThunderRT6Frame'            cid=5      en=True  hwnd=0x90b92    text='Customer'
+  (y= 235, x= 413,  152x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0x90b98    text='CLEARED'
+  (y= 261, x= 412,   91x21 ) cls='ThunderRT6CommandButton'    cid=4      en=True  hwnd=0x150b66   text='Update'
+  (y= 319, x=  16,   35x25 ) cls='ThunderRT6CommandButton'    cid=1      en=True  hwnd=0x130128   text=''
+  (y= 320, x= 529,   65x24 ) cls='ThunderRT6CommandButton'    cid=9      en=True  hwnd=0x24030e   text='&OK'
+  (y= 320, x= 619,   65x24 ) cls='ThunderRT6CommandButton'    cid=8      en=True  hwnd=0x130a3a   text='&Cancel'
+[14:17:20.9] FOCUS: form='Alter Payment Status - Change' cls='ComboBox' cid=0 rel=(x=413, y=160, 85x21) text=''
+[14:17:21.9] FOCUS: form='Alter Payment Status - Change' cls='ComboBox' cid=0 rel=(x=413, y=186, 85x21) text=''
+[14:17:22.5] FOCUS: form='Alter Payment Status - Change' cls='ComboBox' cid=0 rel=(x=413, y=211, 85x21) text=''
+[14:17:23.0] FOCUS: form='Alter Payment Status - Change' cls='ComboBox' cid=0 rel=(x=413, y=235, 152x21) text=''
+[14:17:23.5] FOCUS: form='Alter Payment Status - Change' cls='ThunderRT6CommandButton' cid=4 rel=(x=412, y=261, 91x21) text='Update'
+[14:17:25.0] FOCUS: form='Alter Payment Status - Change' cls='ThunderRT6CommandButton' cid=9 rel=(x=529, y=320, 65x24) text='&OK'
+
+--------------------------------------------------------------------------------
+[14:17:25.5] OPENED MDI Child: title='Alter Payment Status - Select' cls='ThunderRT6FormDC' hwnd=0x8077a rect=(612, 368, 1308, 722)
+--------------------------------------------------------------------------------
+├── ThunderRT6CommandButton (cid=1) [x=16, y=319, 35x25]
+├── ThunderRT6Frame 'Update status' (cid=2) [x=286, y=136, 398x170]
+│   ├── ThunderRT6TextBox (cid=3) [x=558, y=160, 113x21]
+│   ├── ThunderRT6CommandButton 'Update' (cid=4) [x=412, y=261, 91x21]
+│   ├── ComboBox 'YES' [x=413, y=160, 85x21]
+│   ├── ComboBox 'YES' [x=413, y=186, 85x21]
+│   ├── ComboBox 'NO' [x=413, y=211, 85x21]
+│   └── ComboBox 'CLEARED' [x=413, y=235, 152x21]
+├── ThunderRT6TextBox (cid=3) [x=558, y=160, 113x21]
+├── ThunderRT6CommandButton 'Update' (cid=4) [x=412, y=261, 91x21]
+├── ComboBox 'YES' [x=413, y=160, 85x21]
+├── ComboBox 'YES' [x=413, y=186, 85x21]
+├── ComboBox 'NO' [x=413, y=211, 85x21]
+├── ComboBox 'CLEARED' [x=413, y=235, 152x21]
+├── ThunderRT6Frame 'Customer' (cid=5) [x=13, y=229, 269x77]
+├── ThunderRT6Frame 'Vendor' (cid=6) [x=13, y=136, 269x86]
+├── ThunderRT6Frame (cid=7) [x=12, y=30, 547x53]
+│   ├── AfxOleControl42 '0' [x=21, y=57, 94x19]
+│   ├── AfxOleControl42 [x=164, y=57, 137x19]
+│   └── AfxOleControl42 [x=342, y=56, 144x19]
+├── AfxOleControl42 '0' [x=21, y=57, 94x19]
+├── AfxOleControl42 [x=164, y=57, 137x19]
+├── AfxOleControl42 [x=342, y=56, 144x19]
+├── ThunderRT6CommandButton '&Cancel' (cid=8) [x=619, y=320, 65x24]
+├── ThunderRT6CommandButton '&OK' (cid=9) [x=529, y=320, 65x24]
+├── ComboBox [x=123, y=111, 201x21]
+├── Edit (cid=1001) [x=126, y=114, 178x15]
+└── AfxOleControl42 [x=395, y=111, 161x21]
+  -- Visible controls (sorted by y, x) --
+  (y=  30, x=  12,  547x53 ) cls='ThunderRT6Frame'            cid=7      en=True  hwnd=0x100a46   text=''
+  (y=  56, x= 342,  144x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xd046c    text=''
+  (y=  57, x=  21,   94x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0x180bd4   text='0'
+  (y=  57, x= 164,  137x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xc0aa2    text=''
+  (y= 111, x= 123,  201x21 ) cls='ComboBox'                   cid=0      en=False hwnd=0x190aca   text=''
+  (y= 111, x= 395,  161x21 ) cls='AfxOleControl42'            cid=0      en=False hwnd=0x120a40   text=''
+  (y= 114, x= 126,  178x15 ) cls='Edit'                       cid=1001   en=False hwnd=0xb0ba4    text=''
+  (y= 136, x=  13,  269x86 ) cls='ThunderRT6Frame'            cid=6      en=False hwnd=0x190114   text='Vendor'
+  (y= 136, x= 286,  398x170) cls='ThunderRT6Frame'            cid=2      en=False hwnd=0xa0f5a    text='Update status'
+  (y= 160, x= 413,   85x21 ) cls='ComboBox'                   cid=0      en=False hwnd=0xa0bb0    text='YES'
+  (y= 160, x= 558,  113x21 ) cls='ThunderRT6TextBox'          cid=3      en=False hwnd=0x1b02dc   text=''
+  (y= 186, x= 413,   85x21 ) cls='ComboBox'                   cid=0      en=False hwnd=0x1c0724   text='YES'
+  (y= 211, x= 413,   85x21 ) cls='ComboBox'                   cid=0      en=False hwnd=0x80b9e    text='NO'
+  (y= 229, x=  13,  269x77 ) cls='ThunderRT6Frame'            cid=5      en=False hwnd=0x90b92    text='Customer'
+  (y= 235, x= 413,  152x21 ) cls='ComboBox'                   cid=0      en=False hwnd=0x90b98    text='CLEARED'
+  (y= 261, x= 412,   91x21 ) cls='ThunderRT6CommandButton'    cid=4      en=False hwnd=0x150b66   text='Update'
+  (y= 319, x=  16,   35x25 ) cls='ThunderRT6CommandButton'    cid=1      en=False hwnd=0x130128   text=''
+  (y= 320, x= 529,   65x24 ) cls='ThunderRT6CommandButton'    cid=9      en=True  hwnd=0x24030e   text='&OK'
+  (y= 320, x= 619,   65x24 ) cls='ThunderRT6CommandButton'    cid=8      en=True  hwnd=0x130a3a   text='&Cancel'
+[14:17:25.5] FOCUS: form='Alter Payment Status - Select' cls='AfxOleControl42' cid=0 rel=(x=21, y=57, 94x19) text='0'
+
+--------------------------------------------------------------------------------
+[14:17:34.7] OPENED MDI Child: title='Alter Payment Status - Change' cls='ThunderRT6FormDC' hwnd=0x8077a rect=(612, 368, 1308, 722)
+--------------------------------------------------------------------------------
+├── ThunderRT6CommandButton (cid=1) [x=16, y=319, 35x25]
+├── ThunderRT6Frame 'Update status' (cid=2) [x=286, y=136, 398x170]
+│   ├── ThunderRT6TextBox (cid=3) [x=558, y=160, 113x21]
+│   ├── ThunderRT6CommandButton 'Update' (cid=4) [x=412, y=261, 91x21]
+│   ├── ComboBox [x=413, y=160, 85x21]
+│   ├── ComboBox [x=413, y=186, 85x21]
+│   ├── ComboBox [x=413, y=211, 85x21]
+│   └── ComboBox 'CLEARED' [x=413, y=235, 152x21]
+├── ThunderRT6TextBox (cid=3) [x=558, y=160, 113x21]
+├── ThunderRT6CommandButton 'Update' (cid=4) [x=412, y=261, 91x21]
+├── ComboBox [x=413, y=160, 85x21]
+├── ComboBox [x=413, y=186, 85x21]
+├── ComboBox [x=413, y=211, 85x21]
+├── ComboBox 'CLEARED' [x=413, y=235, 152x21]
+├── ThunderRT6Frame 'Customer' (cid=5) [x=13, y=229, 269x77]
+├── ThunderRT6Frame 'Vendor' (cid=6) [x=13, y=136, 269x86]
+├── ThunderRT6Frame (cid=7) [x=12, y=30, 547x53]
+│   ├── AfxOleControl42 '0' [x=21, y=57, 94x19]
+│   ├── AfxOleControl42 [x=164, y=57, 137x19]
+│   └── AfxOleControl42 [x=342, y=56, 144x19]
+├── AfxOleControl42 '0' [x=21, y=57, 94x19]
+├── AfxOleControl42 [x=164, y=57, 137x19]
+├── AfxOleControl42 [x=342, y=56, 144x19]
+├── ThunderRT6CommandButton '&Cancel' (cid=8) [x=619, y=320, 65x24]
+├── ThunderRT6CommandButton '&OK' (cid=9) [x=529, y=320, 65x24]
+├── ComboBox 'COLLECT' [x=123, y=111, 201x21]
+├── Edit 'COLLECT' (cid=1001) [x=126, y=114, 178x15]
+└── AfxOleControl42 [x=395, y=111, 161x21]
+  -- Visible controls (sorted by y, x) --
+  (y=  30, x=  12,  547x53 ) cls='ThunderRT6Frame'            cid=7      en=True  hwnd=0x100a46   text=''
+  (y=  56, x= 342,  144x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xd046c    text=''
+  (y=  57, x=  21,   94x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0x180bd4   text='0'
+  (y=  57, x= 164,  137x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xc0aa2    text=''
+  (y= 111, x= 123,  201x21 ) cls='ComboBox'                   cid=0      en=False hwnd=0x190aca   text='COLLECT'
+  (y= 111, x= 395,  161x21 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0x120a40   text=''
+  (y= 114, x= 126,  178x15 ) cls='Edit'                       cid=1001   en=False hwnd=0xb0ba4    text='COLLECT'
+  (y= 136, x=  13,  269x86 ) cls='ThunderRT6Frame'            cid=6      en=True  hwnd=0x190114   text='Vendor'
+  (y= 136, x= 286,  398x170) cls='ThunderRT6Frame'            cid=2      en=True  hwnd=0xa0f5a    text='Update status'
+  (y= 160, x= 413,   85x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0xa0bb0    text=''
+  (y= 160, x= 558,  113x21 ) cls='ThunderRT6TextBox'          cid=3      en=True  hwnd=0x1b02dc   text=''
+  (y= 186, x= 413,   85x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0x1c0724   text=''
+  (y= 211, x= 413,   85x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0x80b9e    text=''
+  (y= 229, x=  13,  269x77 ) cls='ThunderRT6Frame'            cid=5      en=True  hwnd=0x90b92    text='Customer'
+  (y= 235, x= 413,  152x21 ) cls='ComboBox'                   cid=0      en=True  hwnd=0x90b98    text='CLEARED'
+  (y= 261, x= 412,   91x21 ) cls='ThunderRT6CommandButton'    cid=4      en=True  hwnd=0x150b66   text='Update'
+  (y= 319, x=  16,   35x25 ) cls='ThunderRT6CommandButton'    cid=1      en=True  hwnd=0x130128   text=''
+  (y= 320, x= 529,   65x24 ) cls='ThunderRT6CommandButton'    cid=9      en=True  hwnd=0x24030e   text='&OK'
+  (y= 320, x= 619,   65x24 ) cls='ThunderRT6CommandButton'    cid=8      en=True  hwnd=0x130a3a   text='&Cancel'
+[14:17:34.7] FOCUS: form='Alter Payment Status - Change' cls='ComboBox' cid=0 rel=(x=413, y=160, 85x21) text=''
+[14:17:35.3] FOCUS: form='Alter Payment Status - Change' cls='ComboBox' cid=0 rel=(x=413, y=186, 85x21) text=''
+[14:17:36.3] FOCUS: form='Alter Payment Status - Change' cls='ComboBox' cid=0 rel=(x=413, y=211, 85x21) text=''
+[14:17:36.9] FOCUS: form='Alter Payment Status - Change' cls='ThunderRT6CommandButton' cid=4 rel=(x=412, y=261, 91x21) text='Update'
+
+--------------------------------------------------------------------------------
+[14:17:39.9] OPENED MDI Child: title='Alter Payment Status - Select' cls='ThunderRT6FormDC' hwnd=0x8077a rect=(612, 368, 1308, 722)
+--------------------------------------------------------------------------------
+├── ThunderRT6CommandButton (cid=1) [x=16, y=319, 35x25]
+├── ThunderRT6Frame 'Update status' (cid=2) [x=286, y=136, 398x170]
+│   ├── ThunderRT6TextBox (cid=3) [x=558, y=160, 113x21]
+│   ├── ThunderRT6CommandButton 'Update' (cid=4) [x=412, y=261, 91x21]
+│   ├── ComboBox 'YES' [x=413, y=160, 85x21]
+│   ├── ComboBox 'YES' [x=413, y=186, 85x21]
+│   ├── ComboBox 'NO' [x=413, y=211, 85x21]
+│   └── ComboBox 'CLEARED' [x=413, y=235, 152x21]
+├── ThunderRT6TextBox (cid=3) [x=558, y=160, 113x21]
+├── ThunderRT6CommandButton 'Update' (cid=4) [x=412, y=261, 91x21]
+├── ComboBox 'YES' [x=413, y=160, 85x21]
+├── ComboBox 'YES' [x=413, y=186, 85x21]
+├── ComboBox 'NO' [x=413, y=211, 85x21]
+├── ComboBox 'CLEARED' [x=413, y=235, 152x21]
+├── ThunderRT6Frame 'Customer' (cid=5) [x=13, y=229, 269x77]
+├── ThunderRT6Frame 'Vendor' (cid=6) [x=13, y=136, 269x86]
+├── ThunderRT6Frame (cid=7) [x=12, y=30, 547x53]
+│   ├── AfxOleControl42 '0' [x=21, y=57, 94x19]
+│   ├── AfxOleControl42 [x=164, y=57, 137x19]
+│   └── AfxOleControl42 [x=342, y=56, 144x19]
+├── AfxOleControl42 '0' [x=21, y=57, 94x19]
+├── AfxOleControl42 [x=164, y=57, 137x19]
+├── AfxOleControl42 [x=342, y=56, 144x19]
+├── ThunderRT6CommandButton '&Cancel' (cid=8) [x=619, y=320, 65x24]
+├── ThunderRT6CommandButton '&OK' (cid=9) [x=529, y=320, 65x24]
+├── ComboBox [x=123, y=111, 201x21]
+├── Edit (cid=1001) [x=126, y=114, 178x15]
+└── AfxOleControl42 [x=395, y=111, 161x21]
+  -- Visible controls (sorted by y, x) --
+  (y=  30, x=  12,  547x53 ) cls='ThunderRT6Frame'            cid=7      en=True  hwnd=0x100a46   text=''
+  (y=  56, x= 342,  144x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xd046c    text=''
+  (y=  57, x=  21,   94x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0x180bd4   text='0'
+  (y=  57, x= 164,  137x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xc0aa2    text=''
+  (y= 111, x= 123,  201x21 ) cls='ComboBox'                   cid=0      en=False hwnd=0x190aca   text=''
+  (y= 111, x= 395,  161x21 ) cls='AfxOleControl42'            cid=0      en=False hwnd=0x120a40   text=''
+  (y= 114, x= 126,  178x15 ) cls='Edit'                       cid=1001   en=False hwnd=0xb0ba4    text=''
+  (y= 136, x=  13,  269x86 ) cls='ThunderRT6Frame'            cid=6      en=False hwnd=0x190114   text='Vendor'
+  (y= 136, x= 286,  398x170) cls='ThunderRT6Frame'            cid=2      en=False hwnd=0xa0f5a    text='Update status'
+  (y= 160, x= 413,   85x21 ) cls='ComboBox'                   cid=0      en=False hwnd=0xa0bb0    text='YES'
+  (y= 160, x= 558,  113x21 ) cls='ThunderRT6TextBox'          cid=3      en=False hwnd=0x1b02dc   text=''
+  (y= 186, x= 413,   85x21 ) cls='ComboBox'                   cid=0      en=False hwnd=0x1c0724   text='YES'
+  (y= 211, x= 413,   85x21 ) cls='ComboBox'                   cid=0      en=False hwnd=0x80b9e    text='NO'
+  (y= 229, x=  13,  269x77 ) cls='ThunderRT6Frame'            cid=5      en=False hwnd=0x90b92    text='Customer'
+  (y= 235, x= 413,  152x21 ) cls='ComboBox'                   cid=0      en=False hwnd=0x90b98    text='CLEARED'
+  (y= 261, x= 412,   91x21 ) cls='ThunderRT6CommandButton'    cid=4      en=False hwnd=0x150b66   text='Update'
+  (y= 319, x=  16,   35x25 ) cls='ThunderRT6CommandButton'    cid=1      en=False hwnd=0x130128   text=''
+  (y= 320, x= 529,   65x24 ) cls='ThunderRT6CommandButton'    cid=9      en=True  hwnd=0x24030e   text='&OK'
+  (y= 320, x= 619,   65x24 ) cls='ThunderRT6CommandButton'    cid=8      en=True  hwnd=0x130a3a   text='&Cancel'
+[14:17:39.9] FOCUS: form='Alter Payment Status - Select' cls='AfxOleControl42' cid=0 rel=(x=21, y=57, 94x19) text='0'
+[14:17:40.9] FOCUS: form='CarsPlus - Valley Motor Auctions Pty Ltd - v3.43.1' cls='MDIClient' cid=3244 rel=(x=8, y=79, 1920x949) text=''
+
+[14:17:56] Stopped live watch by user (Ctrl+C).
