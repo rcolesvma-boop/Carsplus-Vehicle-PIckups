@@ -2751,6 +2751,22 @@ class VehicleEmailParser:
             has_tax_invoice=primary.has_tax_invoice or fallback.has_tax_invoice,
         )
 
+    @staticmethod
+    def _strip_vendor_suffixes(norm_name: str) -> str:
+        """Strip generic corporate/brand suffixes to compare core dealer names (e.g. 'tony leah ford' -> 'tony leah')."""
+        s = re.sub(
+            r"\b(?:pty\.?\s*ltd\.?|motor\s+group|auto\s+group|holdings|automotive|motors|dealership|dealer|group|autos|cars)\b",
+            " ",
+            norm_name or "",
+            flags=re.IGNORECASE,
+        )
+        s = re.sub(r"\s+", " ", s).strip()
+        # Strip trailing vehicle make word if at least 2 core words remain (e.g. 'tony leah ford' -> 'tony leah')
+        tokens = s.split(" ")
+        if len(tokens) >= 3 and any(tokens[-1].lower() == mk.lower() for mk in KNOWN_MAKES):
+            s = " ".join(tokens[:-1]).strip()
+        return s
+
     def _resolve_vendor_map(self, intake: VehicleIntake, full_text: str = "") -> None:
         if not self.config.vendor_map and not self.config.vendor_account_types:
             return
@@ -2787,6 +2803,46 @@ class VehicleEmailParser:
             if len({acct for _, acct in matches}) == 1:
                 _apply_match(matches[0][0], matches[0][1])
                 return
+
+            # Fuzzy / prefix match fallback (handles typos like 'tony leah ford' / 'tony leahy ford' -> 'tony leahey motor group')
+            from difflib import SequenceMatcher
+
+            core_vendor = self._strip_vendor_suffixes(norm_vendor)
+            scored_by_acct: Dict[str, Tuple[float, str]] = {}
+            for name_key, acct in self.config.vendor_map.items():
+                if not name_key or len(name_key) < 4:
+                    continue
+                core_key = self._strip_vendor_suffixes(name_key)
+                score = SequenceMatcher(None, norm_vendor, name_key).ratio()
+                if core_vendor and core_key and len(core_vendor) >= 5 and len(core_key) >= 5:
+                    core_ratio = SequenceMatcher(None, core_vendor, core_key).ratio()
+                    if core_ratio > score:
+                        score = core_ratio
+                    shorter, longer = (core_vendor, core_key) if len(core_vendor) <= len(core_key) else (core_key, core_vendor)
+                    if len(shorter) >= 6 and longer.startswith(shorter):
+                        score = max(score, 0.90)
+                prev = scored_by_acct.get(acct)
+                if prev is None or score > prev[0]:
+                    scored_by_acct[acct] = (score, name_key)
+
+            if scored_by_acct:
+                ranked = sorted(
+                    ((sc, nk, acct) for acct, (sc, nk) in scored_by_acct.items()),
+                    key=lambda item: item[0],
+                    reverse=True,
+                )
+                best_score, best_key, best_acct = ranked[0]
+                second_score = ranked[1][0] if len(ranked) > 1 else 0.0
+                if best_score >= 0.82 and (len(ranked) == 1 or (best_score - second_score) >= 0.08):
+                    LOGGER.info(
+                        "Fuzzy-matched vendor %r -> %r (score=%.2f, AccountKey=%r)",
+                        intake.vendor_name,
+                        best_key,
+                        best_score,
+                        best_acct,
+                    )
+                    _apply_match(best_key, best_acct)
+                    return
 
         # Full-text fallback (catches invoices where seller/licence/ABN appears outside labeled headers)
         if full_text:
@@ -4214,10 +4270,44 @@ class CarsPlusDriver:
             "Could not activate 'Vehicle Details' tab on Pickups SSTabCtlWndClass (Vehicle Details ApexGrid stayed offscreen)."
         )
 
+    @staticmethod
+    def _build_account_search_queries(vendor_name: str) -> List[str]:
+        """Build progressive full -> prefix search queries for CarsPlus Search (handles spelling typos)."""
+        cleaned = re.sub(r"\s+", " ", (vendor_name or "").strip()).upper()
+        if not cleaned:
+            return []
+        queries: List[str] = []
+
+        def _add(q: str) -> None:
+            q_clean = re.sub(r"\s+", " ", q).strip()
+            if q_clean and q_clean not in queries:
+                queries.append(q_clean)
+
+        _add(cleaned)
+        core = VehicleEmailParser._strip_vendor_suffixes(_normalize_key(cleaned)).upper()
+        if core and len(core) >= 5:
+            _add(core)
+        tokens = core.split(" ") if core else cleaned.split(" ")
+        if len(tokens) >= 2:
+            two_words = f"{tokens[0]} {tokens[1]}"
+            if len(two_words) >= 5:
+                _add(two_words)
+            # Prefix of 2nd word catches surname spelling typos (e.g. 'TONY LEAH' -> 'TONY LEA' matches 'TONY LEAHEY')
+            if len(tokens[1]) >= 4:
+                _add(f"{tokens[0]} {tokens[1][:3]}")
+        if tokens and len(tokens[0]) >= 6:
+            _add(tokens[0])
+        return queries
+
     def _search_dealer_by_name(self, pickups_win: Any, vendor_name: str) -> str:
         if not vendor_name:
             raise DealerNotFoundError("Cannot search CarsPlus dealer: vendor_name is empty.")
-        LOGGER.info("Account Key not provided; searching CarsPlus Search by Account Name for '%s'", vendor_name)
+        queries = self._build_account_search_queries(vendor_name)
+        LOGGER.info(
+            "Account Key not provided; searching CarsPlus Search by Account Name for '%s' (queries=%s)",
+            vendor_name,
+            queries,
+        )
         from pywinauto import keyboard as pwa_keyboard  # type: ignore[import-not-found]
         from pywinauto import mouse as pwa_mouse  # type: ignore[import-not-found]
 
@@ -4267,67 +4357,51 @@ class CarsPlusDriver:
             LOGGER.debug("Search Find By dynamic inspect fallback (%s); selecting 'Dealers by Name'.", exc)
             self._set_combo(search_win, "search_find_by", "Dealers by Name")
 
-        self._set_edit(search_win, "search_text", vendor_name, press_tab=False, press_enter=False)
+        account_key = ""
+        for q_idx, query in enumerate(queries, start=1):
+            if not search_win.exists(timeout=0.6):
+                # Re-open Search if a previous attempt dismissed it without populating Account Key
+                pwa_mouse.click(button="left", coords=(arect.left + 8, (arect.top + arect.bottom) // 2))
+                self._pause(0.25)
+                pwa_keyboard.send_keys("{F2}", pause=0.05)
+                self._pause(0.7)
+                search_win = self._wait_window("search_window")
 
-        try:
-            self._find_control(search_win, "search_go_btn", timeout=4.0).click_input()
-            LOGGER.info("Clicked Refresh on CarsPlus Search window.")
-        except Exception as exc:
-            LOGGER.warning("Refresh/Find button not found on Search window (%s); sending F5 fallback.", exc)
-            search_win.type_keys("{F5}")
-        self._pause(1.8)
+            LOGGER.info("CarsPlus Search attempt %d/%d with query=%r", q_idx, len(queries), query)
+            self._set_edit(search_win, "search_text", query, press_tab=False, press_enter=False)
 
-        # Select Row 1 in Search results ApexGrid (header ~31px, Row 1 dead center = +38px) and confirm
-        try:
-            results_ctrl = self._find_control(search_win, "search_results_list", timeout=4.0)
-            r_wrapper = results_ctrl.wrapper_object() if hasattr(results_ctrl, "wrapper_object") else results_ctrl
-            rrect = r_wrapper.rectangle()
-            row1_x = rrect.left + 80
-            row1_y = rrect.top + 38
-            pwa_mouse.click(button="left", coords=(row1_x, row1_y))
-            self._pause(0.35)
-            pwa_mouse.double_click(button="left", coords=(row1_x, row1_y))
-            self._pause(0.6)
-            if search_win.exists(timeout=0.5):
-                pwa_keyboard.send_keys("{ENTER}", pause=0.05)
-        except Exception:
-            pass
-        self._pause(0.8)
+            try:
+                self._find_control(search_win, "search_go_btn", timeout=4.0).click_input()
+                LOGGER.info("Clicked Refresh on CarsPlus Search window (query=%r).", query)
+            except Exception as exc:
+                LOGGER.warning("Refresh/Find button not found on Search window (%s); sending F5 fallback.", exc)
+                search_win.type_keys("{F5}")
+            self._pause(1.8)
 
-        # If CarsPlus popped "Create New Account" (Yes/No), ALWAYS click No (cid=7) and abort cleanly!
-        try:
-            import ctypes
-            from ctypes import wintypes
+            # Select Row 1 in Search results ApexGrid (header ~31px, Row 1 dead center = +38px) and confirm
+            try:
+                results_ctrl = self._find_control(search_win, "search_results_list", timeout=4.0)
+                r_wrapper = results_ctrl.wrapper_object() if hasattr(results_ctrl, "wrapper_object") else results_ctrl
+                rrect = r_wrapper.rectangle()
+                row1_x = rrect.left + 80
+                row1_y = rrect.top + 38
+                pwa_mouse.click(button="left", coords=(row1_x, row1_y))
+                self._pause(0.35)
+                pwa_mouse.double_click(button="left", coords=(row1_x, row1_y))
+                self._pause(0.6)
+                if search_win.exists(timeout=0.5):
+                    pwa_keyboard.send_keys("{ENTER}", pause=0.05)
+            except Exception:
+                pass
+            self._pause(0.8)
 
-            user32 = ctypes.windll.user32
-            target_pid = wintypes.DWORD(0)
-            user32.GetWindowThreadProcessId(int(self._main_win.handle), ctypes.byref(target_pid))
-            WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+            # Always click 'No' if CarsPlus popped "Create New Account"
+            self._dismiss_info_popup_if_present(f"search_dealer_attempt_{q_idx}")
 
-            def _dismiss_create_new_acct(hwnd: int, _lparam: int) -> bool:
-                if not user32.IsWindowVisible(hwnd):
-                    return True
-                pid = wintypes.DWORD(0)
-                user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-                if pid.value != target_pid.value:
-                    return True
-                n = user32.GetWindowTextLengthW(hwnd)
-                if n <= 0:
-                    return True
-                buf = ctypes.create_unicode_buffer(n + 2)
-                user32.GetWindowTextW(hwnd, buf, n + 2)
-                if "create new account" in buf.value.lower():
-                    no_hwnd = user32.GetDlgItem(hwnd, 7)  # IDNO = 7
-                    if no_hwnd:
-                        rc = wintypes.RECT()
-                        if user32.GetWindowRect(no_hwnd, ctypes.byref(rc)):
-                            pwa_mouse.click(button="left", coords=((rc.left + rc.right) // 2, (rc.top + rc.bottom) // 2))
-                            self._pause(0.4)
-                return True
-
-            user32.EnumWindows(WNDENUMPROC(_dismiss_create_new_acct), 0)
-        except Exception:
-            pass
+            if not search_win.exists(timeout=0.5):
+                account_key = self._read_control_text(pickups_win, "account_key")
+                if account_key:
+                    break
 
         if search_win.exists(timeout=0.5):
             try:
@@ -4340,17 +4414,21 @@ class CarsPlusDriver:
                 except Exception:
                     pass
 
-        account_key = self._read_control_text(pickups_win, "account_key")
+        if not account_key:
+            account_key = self._read_control_text(pickups_win, "account_key")
         if not account_key:
             raise DealerNotFoundError(
-                f"CarsPlus Account Name search completed for '{vendor_name}' but Account Key remained empty."
+                f"CarsPlus Account Name search completed for '{vendor_name}' (queries={queries}) but Account Key remained empty."
             )
         try:
             pwa_keyboard.send_keys("{TAB}")
             self._pause(0.5)
         except Exception:
             pass
-        self._dismiss_info_popup_if_present("pickup_account_search")
+        for _ in range(2):
+            if not self._dismiss_info_popup_if_present("pickup_account_search"):
+                break
+            self._pause(0.35)
         LOGGER.info("Matched dealer '%s' -> CarsPlus Account Key '%s'", vendor_name, account_key)
         return account_key
 

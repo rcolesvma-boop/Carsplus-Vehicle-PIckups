@@ -1447,6 +1447,41 @@ def test_route_b_pickup_only_multi_vehicle_stops_after_pickups(tmp_path: Path) -
     monitor.finalize_message.assert_called_once_with(raw.uid, target_folder=cfg.imap_processed_folder)
 
 
+def test_fuzzy_vendor_map_and_search_prefix_fallback(tmp_path: Path) -> None:
+    import json
+
+    cfg = make_test_config(tmp_path, dry_run=True)
+    raw_map = json.loads(Path("vendor_map.example.json").read_text(encoding="utf-8"))
+    cfg.apply_vendor_map(raw_map)
+    parser = bw.VehicleEmailParser(cfg)
+
+    # Typo 'tony leah ford' fuzzy-matches 'Tony Leahey Motor Group' -> 11622
+    raw = make_raw_email(
+        subject="Fw: tony leah ford",
+        body="ADR34X ford ranger ute white $10000\nDHJR34D mazda 3 sedan $12000\n",
+        message_id="<fuzzy-tony-leah@example.com>",
+    )
+    vehicles = parser.extract_all(raw)
+    assert len(vehicles) == 2
+    assert vehicles[0].account_key == "11622"
+    assert vehicles[1].account_key == "11622"
+
+    # Unrelated dealer must NOT false-match
+    raw_unknown = make_raw_email(
+        subject="Pickup",
+        body="Sydney Prestige Cars ABC123 ford focus hatch blue $9000",
+        message_id="<unknown-dealer@example.com>",
+    )
+    unknown_vehicles = parser.extract_all(raw_unknown)
+    assert len(unknown_vehicles) == 1
+    assert unknown_vehicles[0].account_key == ""
+
+    # Progressive CarsPlus Search prefix queries
+    queries = bw.CarsPlusDriver._build_account_search_queries("TONY LEAH FORD")
+    assert queries == ["TONY LEAH FORD", "TONY LEAH", "TONY LEA"]
+
+
+
 
 
 
