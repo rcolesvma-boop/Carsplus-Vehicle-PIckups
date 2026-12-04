@@ -3496,16 +3496,80 @@ class CarsPlusDriver:
             except Exception:
                 pass
 
+        def _scroll_grid_full_left() -> None:
+            """Scroll the Vehicle Details ApexGrid horizontal scrollbar all the way back to Column 1 (Rego)."""
+            import ctypes
+
+            user32 = ctypes.windll.user32
+            SB_CTL = 2
+            SBM_GETPOS = 0x00E1
+
+            hscroll_hwnd = 0
+            srect = None
+            try:
+                for child in g_wrapper.descendants():
+                    try:
+                        if (child.class_name() or "") == "ScrollBar" and child.is_visible():
+                            cr = child.rectangle()
+                            if cr.width() > cr.height() and cr.width() > 100:
+                                hscroll_hwnd = int(child.handle)
+                                srect = cr
+                                break
+                    except Exception:
+                        continue
+            except Exception:
+                pass
+
+            def _read_hscroll_pos() -> Optional[int]:
+                if not hscroll_hwnd:
+                    return None
+                try:
+                    p1 = int(user32.GetScrollPos(hscroll_hwnd, SB_CTL))
+                    p2 = int(user32.SendMessageW(hscroll_hwnd, SBM_GETPOS, 0, 0))
+                    return max(p1, p2)
+                except Exception:
+                    return None
+
+            left_arrow_x = (srect.left + 8) if srect is not None else (grect.left + 10)
+            left_track_x = (srect.left + 22) if srect is not None else (grect.left + 24)
+            arrow_y = ((srect.top + srect.bottom) // 2) if srect is not None else (grect.bottom - 10)
+
+            start_pos = _read_hscroll_pos()
+            LOGGER.info(
+                "Scrolling Vehicle Details grid full left (hscroll_hwnd=%s, start_pos=%s, arrow=(%d,%d))",
+                hex(hscroll_hwnd) if hscroll_hwnd else None,
+                start_pos,
+                left_arrow_x,
+                arrow_y,
+            )
+
+            # Page-left click first in case thumb is far right, then click '<' arrow until scroll pos == 0
+            # (minimum 5 arrow clicks so even if custom scrollbar pos is unavailable, scrolling from VIN/EngineNo reaches Col 1 Rego).
+            pwa_mouse.click(button="left", coords=(left_track_x, arrow_y))
+            self._pause(0.12)
+            for click_i in range(20):
+                pwa_mouse.click(button="left", coords=(left_arrow_x, arrow_y))
+                self._pause(0.1)
+                cur_pos = _read_hscroll_pos()
+                if click_i >= 4 and (cur_pos is None or cur_pos == 0):
+                    break
+
+            end_pos = _read_hscroll_pos()
+            LOGGER.info("Vehicle Details horizontal scroll position after full-left scroll: %s", end_pos)
+
         grid_cols = list(self.config.pickup_grid_columns)
+        # Stop after VIN (Column 11): NEVER enter Engine Numbers in CarsPlus EVER,
+        # and Detail/State/RegExpiry/FixedPrice are optional/defaulted — stopping right after
+        # VIN + TAB keeps the grid barely scrolled (1-2 cols) so scrolling back to Rego is instant.
+        if "VIN" in grid_cols:
+            row_cols = grid_cols[: grid_cols.index("VIN") + 1]
+        else:
+            row_cols = [c for c in grid_cols if c != "EngineNo"]
+
         for row_idx, vehicle in enumerate(vehicles):
             if row_idx > 0:
-                # Explicitly return to Column 1 (Rego) of Row row_idx without ever sending {TAB} on FixedPrice
-                # (in VB6 ApexGrid, {TAB} on the last column exits the grid onto Pickups buttons/Account Key!).
                 _ensure_carsplus_foreground()
-                pwa_keyboard.send_keys("{HOME}", pause=0.05)
-                self._pause(0.3)
-                pwa_keyboard.send_keys("{LEFT 16}", pause=0.02)
-                self._pause(0.35)
+                _scroll_grid_full_left()
                 if row_idx < 10:
                     row_rego_x = grect.left + 45
                     row_rego_y = grect.top + 38 + (row_idx * 15)
@@ -3518,18 +3582,21 @@ class CarsPlusDriver:
                     )
                     pwa_mouse.click(button="left", coords=(row_rego_x, row_rego_y))
                     self._pause(0.4)
+                else:
+                    # Beyond 10 visible rows (grid scrolls vertically): walk left slowly back to Col 1 (Rego)
+                    pwa_keyboard.send_keys("{LEFT 14}", pause=0.06)
+                    self._pause(0.35)
                 _abort_if_focus_escaped(f"row_{row_idx + 1}_start")
 
             model_base, model_detail = _split_model_for_carsplus(vehicle.model)
             LOGGER.info(
-                "Populating Vehicle Details grid row %d/%d (Rego=%s, VIN=%s, Model=%r->%r/%r, Price=%s)",
+                "Populating Vehicle Details grid row %d/%d (Rego=%s, VIN=%s, Model=%r->%r, Price=%s; EngineNo intentionally skipped)",
                 row_idx + 1,
                 len(vehicles),
                 vehicle.rego,
                 vehicle.vin,
                 vehicle.model,
                 model_base,
-                model_detail,
                 vehicle.price,
             )
 
@@ -3545,15 +3612,14 @@ class CarsPlusDriver:
                 "ArrivalInstructions": "",
                 "UnregisteredCode": "",
                 "VIN": vehicle.vin.strip().upper(),
-                "EngineNo": vehicle.engine_no.strip().upper(),
-                "Detail": model_detail,
+                "EngineNo": "",  # NEVER enter Engine Numbers in CarsPlus
+                "Detail": "",
                 "State": "",
                 "RegExpiry": "",
                 "FixedPrice": "",
             }
 
-            for col_idx, col_name in enumerate(grid_cols):
-                is_last_col = col_idx == len(grid_cols) - 1
+            for col_name in row_cols:
                 val = field_values.get(col_name, "")
                 already_advanced = False
                 if col_name == "Model":
@@ -3561,26 +3627,17 @@ class CarsPlusDriver:
                     self._pause(0.45)
                 if val:
                     _ensure_carsplus_foreground()
-                    # NOTE: Never send {HOME}/{END} while typing inside an active cell —
-                    # {HOME} jumps back to column 1 (Rego) and {END} jumps to the last column!
                     pwa_keyboard.send_keys(_escape_send_keys(val), with_spaces=True, pause=0.05)
                     self._pause(0.45)
                     if col_name == "Model":
                         already_advanced = _select_from_grid_dropdown("Model", model_base, vehicle.model)
 
-                if is_last_col:
-                    # On FixedPrice (last column), NEVER send {TAB} — VB6 ApexGrid exits the grid
-                    # control onto Pickups's form controls (OK/Cancel/Account Key -> opens Search!).
-                    # Send {DOWN} instead to commit the row, update Total, and stay inside the grid.
-                    _ensure_carsplus_foreground()
-                    pwa_keyboard.send_keys("{DOWN}", pause=0.05)
-                    self._pause(0.45)
-                elif not already_advanced:
+                if not already_advanced:
                     _ensure_carsplus_foreground()
                     pwa_keyboard.send_keys("{TAB}", pause=0.05)
                     self._pause(0.45 if col_name in ("Rego", "VIN") else 0.28)
 
-                # CarsPlus pops up a '#32770' prompt when tabbing off Rego/VIN/EngineNo:
+                # CarsPlus pops up a '#32770' prompt when tabbing off Rego/VIN:
                 #   - "Vehicle Exists / Already exists on the system" -> STOP immediately (already in CarsPlus!)
                 #   - "This vehicle has been processed before with MTA No. ..." -> historical sale, OK to continue.
                 popup_msg = self._dismiss_info_popup_if_present(f"grid_r{row_idx + 1}_{col_name}")
@@ -3612,7 +3669,11 @@ class CarsPlusDriver:
                 if col_name in ("Rego", "Make", "VIN"):
                     _abort_if_focus_escaped(f"grid_r{row_idx + 1}_{col_name}")
 
-            self._pause(0.45)
+            # Commit current row cleanly using {DOWN} (never {TAB} off FixedPrice, which exits the grid!),
+            # which saves the row, updates Total, and moves down inside the grid ready for the next row or OK.
+            _ensure_carsplus_foreground()
+            pwa_keyboard.send_keys("{DOWN}", pause=0.05)
+            self._pause(0.5)
             post_popup = self._dismiss_info_popup_if_present(f"grid_r{row_idx + 1}_post_commit")
             if post_popup:
                 exists_info = self._parse_vehicle_exists_popup(post_popup)
