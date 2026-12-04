@@ -344,9 +344,203 @@ def inspect_carsplus(
     return output_path
 
 
+def watch_carsplus(
+    title_re: str = DEFAULT_TITLE_RE,
+    output_path: Path = Path("carsplus_live_trace.txt"),
+    interval: float = 0.5,
+) -> Path:
+    """Passively watch CarsPlus while the user works manually (ZERO clicks/keystrokes).
+
+    Logs every newly opened MDI child form, modal popup (#32770), tab/control layout change,
+    and focused control coordinate into ``output_path`` until Ctrl+C.
+    """
+    import ctypes
+    from ctypes import wintypes
+    import time
+    from pywinauto import Application  # type: ignore[import-not-found]
+
+    class GUITHREADINFO(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", wintypes.DWORD),
+            ("flags", wintypes.DWORD),
+            ("hwndActive", wintypes.HWND),
+            ("hwndFocus", wintypes.HWND),
+            ("hwndCapture", wintypes.HWND),
+            ("hwndMenuOwner", wintypes.HWND),
+            ("hwndMoveSize", wintypes.HWND),
+            ("hwndCaret", wintypes.HWND),
+            ("rcCaret", wintypes.RECT),
+        ]
+
+    user32 = ctypes.windll.user32
+    target_win = _find_carsplus_window(title_re)
+    main_hwnd = int(target_win.handle)
+    main_title = _safe_str(lambda: target_win.window_text())
+    pid = int(target_win.process_id())
+    tid = int(user32.GetWindowThreadProcessId(main_hwnd, None))
+
+    win32_app = Application(backend="win32").connect(process=pid)
+    win32_main = win32_app.window(handle=main_hwnd)
+
+    def _get_text(h: int) -> str:
+        if not h:
+            return ""
+        n = user32.GetWindowTextLengthW(h)
+        if n <= 0:
+            return ""
+        buf = ctypes.create_unicode_buffer(n + 2)
+        user32.GetWindowTextW(h, buf, n + 2)
+        return buf.value.replace("\r", " ").replace("\n", " ").strip()[:100]
+
+    def _get_cls(h: int) -> str:
+        if not h:
+            return ""
+        buf = ctypes.create_unicode_buffer(128)
+        user32.GetClassNameW(h, buf, 128)
+        return buf.value
+
+    def _get_rect(h: int) -> Optional[Tuple[int, int, int, int]]:
+        rc = wintypes.RECT()
+        if h and user32.GetWindowRect(h, ctypes.byref(rc)):
+            return int(rc.left), int(rc.top), int(rc.right), int(rc.bottom)
+        return None
+
+    def _get_focus_hwnd() -> int:
+        gti = GUITHREADINFO()
+        gti.cbSize = ctypes.sizeof(GUITHREADINFO)
+        if tid and user32.GetGUIThreadInfo(tid, ctypes.byref(gti)):
+            return int(gti.hwndFocus or 0)
+        return 0
+
+    header = [
+        "================================================================================",
+        "CarsPlus LIVE UI Tree Trace (Read-Only Passive Watcher)",
+        f"Started : {datetime.now().isoformat(timespec='seconds')}",
+        f"Title   : {main_title}",
+        f"PID     : {pid}  Handle: {hex(main_hwnd)}",
+        "================================================================================",
+        "",
+    ]
+    output_path.write_text("\n".join(header), encoding="utf-8")
+
+    print(f"Watching CarsPlus LIVE (read-only, zero interference) -> {output_path.resolve()}", flush=True)
+    print("Go ahead and enter your multi-vehicle pickup / PPSR / Alter Payment Status in CarsPlus.", flush=True)
+    print("Press Ctrl+C in this window when finished to stop recording.\n", flush=True)
+
+    seen_windows: set[Tuple[int, str]] = set()
+    last_focus_sig: Optional[Tuple[int, str, str]] = None
+    last_grid_sig: Optional[Tuple[int, ...]] = None
+
+    def _append(block_lines: List[str]) -> None:
+        with output_path.open("a", encoding="utf-8") as fh:
+            fh.write("\n".join(block_lines) + "\n")
+
+    try:
+        while True:
+            stamp = datetime.now().strftime("%H:%M:%S.%f")[:-5]
+            current_windows: List[Tuple[str, Any, int, str, Optional[Tuple[int, int, int, int]]]] = []
+            try:
+                for top_w in win32_app.windows(visible_only=True):
+                    top_h = int(top_w.handle)
+                    top_cls = _safe_str(lambda: top_w.class_name())
+                    top_title = _safe_str(lambda: top_w.window_text())
+                    if top_cls.lower() in {"tooltips_class32", "ime", "msctfime ui"}:
+                        continue
+                    if top_h == main_hwnd:
+                        for desc in win32_main.descendants():
+                            try:
+                                if _safe_str(lambda: desc.class_name()) == "ThunderRT6FormDC" and desc.is_visible():
+                                    dh = int(desc.handle)
+                                    dt = _safe_str(lambda: desc.window_text())
+                                    current_windows.append(("MDI Child", desc, dh, dt, _safe_rect(desc)))
+                            except Exception:
+                                continue
+                    else:
+                        current_windows.append(("Modal/Popup", top_w, top_h, top_title, _safe_rect(top_w)))
+            except Exception:
+                pass
+
+            # Snapshot any newly opened or title-changed window/popup
+            active_keys: set[Tuple[int, str]] = set()
+            for kind, wobj, wh, wtitle, wrect in current_windows:
+                key = (wh, wtitle)
+                active_keys.add(key)
+                if key not in seen_windows:
+                    seen_windows.add(key)
+                    wcls = _safe_str(lambda: wobj.class_name())
+                    summary = f"[{stamp}] OPENED {kind}: title={wtitle!r} cls={wcls!r} hwnd={hex(wh)} rect={wrect}"
+                    print(summary, flush=True)
+                    snap = [
+                        "",
+                        "--------------------------------------------------------------------------------",
+                        summary,
+                        "--------------------------------------------------------------------------------",
+                    ]
+                    snap.extend(_dump_fast_win32_tree(wobj, wrect, depth=0, max_depth=5))
+                    snap.append("  -- Visible controls (sorted by y, x) --")
+                    snap.extend(_collect_win32_controls(wobj, wrect))
+                    _append(snap)
+
+            # Detect tab switches (e.g. Collection Details -> Vehicle Details ApexGrid moving onscreen)
+            grid_rects: List[int] = []
+            for _kind, wobj, wh, wtitle, wrect in current_windows:
+                if "pickup" in wtitle.lower():
+                    try:
+                        for desc in wobj.descendants():
+                            if _safe_str(lambda: desc.class_name()) == "TG60.ApexGridOleDB32.20" and desc.is_visible():
+                                r = _safe_rect(desc)
+                                if r and wrect and r[0] >= wrect[0] - 10:
+                                    grid_rects.extend([wh, r[0] - wrect[0], r[1] - wrect[1], r[2] - r[0], r[3] - r[1]])
+                    except Exception:
+                        pass
+            grid_sig = tuple(grid_rects)
+            if grid_sig and grid_sig != last_grid_sig:
+                last_grid_sig = grid_sig
+                msg = f"[{stamp}] PICKUPS VISIBLE APEXGRID(S) (hwnd, rel_x, rel_y, w, h): {grid_sig}"
+                print(msg, flush=True)
+                _append([msg])
+
+            # Track focused control inside CarsPlus
+            fh = _get_focus_hwnd()
+            if fh:
+                fcls = _get_cls(fh)
+                ftxt = _get_text(fh)
+                fsig = (fh, fcls, ftxt)
+                if fsig != last_focus_sig:
+                    last_focus_sig = fsig
+                    frect = _get_rect(fh)
+                    fcid = int(user32.GetDlgCtrlID(fh)) if fh else 0
+                    # Find containing form rect for relative coordinates
+                    form_title = main_title
+                    form_rect = _get_rect(main_hwnd)
+                    for _kind, _wobj, _wh, wt, wr in current_windows:
+                        if wr and frect and wr[0] <= frect[0] <= wr[2] and wr[1] <= frect[1] <= wr[3]:
+                            form_title = wt
+                            form_rect = wr
+                            break
+                    rel_str = ""
+                    if frect and form_rect:
+                        rx, ry = frect[0] - form_rect[0], frect[1] - form_rect[1]
+                        rw, rh = frect[2] - frect[0], frect[3] - frect[1]
+                        rel_str = f"rel=(x={rx}, y={ry}, {rw}x{rh})"
+                    msg = f"[{stamp}] FOCUS: form={form_title!r} cls={fcls!r} cid={fcid} {rel_str} text={ftxt!r}"
+                    print(msg, flush=True)
+                    _append([msg])
+
+            # Prune closed windows from seen_windows so re-opening them logs cleanly
+            seen_windows = {k for k in seen_windows if k in active_keys}
+            time.sleep(max(0.15, interval))
+    except KeyboardInterrupt:
+        footer = f"\n[{datetime.now().strftime('%H:%M:%S')}] Stopped live watch by user (Ctrl+C)."
+        _append([footer])
+        print(f"\nStopped. Saved complete live UI trace to: {output_path.resolve()}", flush=True)
+
+    return output_path
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Fast CarsPlus UI Tree inspector (Win32 + bounded UIA) -> carsplus_ui_map.txt."
+        description="Fast CarsPlus UI Tree inspector & live passive watcher (Win32 + bounded UIA)."
     )
     parser.add_argument(
         "--title-re",
@@ -356,8 +550,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument(
         "--output",
         type=Path,
-        default=DEFAULT_OUTPUT,
-        help=f"Output file path (default: {DEFAULT_OUTPUT}).",
+        default=None,
+        help="Output file path (default: carsplus_ui_map.txt, or carsplus_live_trace.txt with --watch).",
     )
     parser.add_argument(
         "--depth",
@@ -376,10 +570,27 @@ def main(argv: Optional[List[str]] = None) -> int:
         action="store_true",
         help="Skip UIA scan completely for instant (<1s) Win32 tree output.",
     )
+    parser.add_argument(
+        "--watch",
+        action="store_true",
+        help="Continuously watch CarsPlus in read-only mode while you enter vehicles manually (stop with Ctrl+C).",
+    )
+    parser.add_argument(
+        "--interval",
+        type=float,
+        default=0.5,
+        help="Polling interval in seconds for --watch mode (default: 0.5).",
+    )
     args = parser.parse_args(argv)
+    if args.watch:
+        out_path = args.output or Path("carsplus_live_trace.txt")
+        watch_carsplus(title_re=args.title_re, output_path=out_path, interval=args.interval)
+        return 0
+
+    out_path = args.output or DEFAULT_OUTPUT
     out = inspect_carsplus(
         title_re=args.title_re,
-        output_path=args.output,
+        output_path=out_path,
         tree_depth=args.depth,
         include_uia_tree=not args.win32_only,
         max_uia_nodes=args.max_uia_nodes,
