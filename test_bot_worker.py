@@ -1080,7 +1080,7 @@ def test_max_orman_toyota_multi_vehicle_invoice_extraction(tmp_path: Path) -> No
         assert bw._split_model_for_carsplus(v.model)[0].upper() == mdl_base
         assert v.price == price
 
-    # Verify RpaWorker processes all 4 vehicles sequentially
+    # Verify RpaWorker processes all 4 vehicles in a single batch workflow
     monitor = MagicMock()
     alerter = MagicMock()
     worker = bw.RpaWorker(config=cfg, monitor=monitor, alerter=alerter, parser=parser)
@@ -1088,6 +1088,270 @@ def test_max_orman_toyota_multi_vehicle_invoice_extraction(tmp_path: Path) -> No
     assert outcome.state == "APPROVED_OK_TO_PAY"
     assert "4/4 vehicles" in outcome.summary
     monitor.finalize_message.assert_called_once()
+
+
+def test_christopher_thornton_consolidated_4_vehicle_invoice(tmp_path: Path) -> None:
+    import json
+
+    cfg = make_test_config(tmp_path, dry_run=True)
+    raw_map = json.loads(Path("vendor_map.example.json").read_text(encoding="utf-8"))
+    cfg.apply_vendor_map(raw_map)
+    parser = bw.VehicleEmailParser(cfg)
+    raw = bw.RawEmail(
+        uid="605",
+        message_id="<ct-vma-cons-01@example.com>",
+        sender="Titles <titles@valleyauctions.com.au>",
+        subject="Fw: TAX INVOICE CT-VMA-CONS-01",
+        date="Thu, 04 Dec 2026 11:00:00 +1100",
+        body_text=(
+            "--- PDF ATTACHMENT: CT-VMA-CONS-01.pdf ---\n"
+            "TAX INVOICE\n"
+            "CONSOLIDATED VEHICLE SETTLEMENT STATEMENT\n"
+            "Invoice Date: 4 December 2026\n"
+            "Invoice No: CT-VMA-CONS-01\n"
+            "Vehicles Included: 4 Units\n"
+            "SELLER / PAYEE                         BILL TO\n"
+            "CHRISTOPHER JAMES THORNTON             Valley Motor Auctions Pty Ltd\n"
+            "143 GONOO GONOO ROAD                   47 Munibung Road\n"
+            "WEST TAMWORTH NSW 2340                 Cardiff NSW 2285\n"
+            "ABN: 81 531 730 974\n"
+            "Dealer Licence: MD103430\n"
+            "VEHICLE SALE SCHEDULE\n"
+            "Sale Date   Vehicle Description & Specifications                  Excl. GST     GST (10%)   Total (Inc.)\n"
+            "02/11/2026  2018 FORD FOCUS SPORT (5 YR) LZ                       $6,818.18     $681.82     $7,500.00\n"
+            "Reg: DC16QZ (NSW) • MTA: 281178 • Colour: SILVER\n"
+            "VIN: MPB3XXMXC3JU70890 • Eng: M9DDJU70890 •\n"
+            "Odo: 151,605 Kms\n"
+            "03/11/2026  2021 LDV T60 PRO (4x4) SK8C MY21                      $11,363.64    $1,136.36   $12,500.00\n"
+            "Reg: YJC78B (NSW) • Lot: 342 • MTA: 280532 •\n"
+            "Colour: WHITE\n"
+            "VIN: LSFAM11A9MA046909 • Eng: R9213015654 •\n"
+            "Odo: 134,883 Kms\n"
+            "12/11/2026  2020 ISUZU MU-X LS-T (4x4) UC MY19                    $27,727.27    $2,772.73   $30,500.00\n"
+            "Reg: GEU08N (NSW) • Lot: 354 • MTA: 281191 •\n"
+            "Colour: WHITE\n"
+            "VIN: MPAUCS85GKT006954 • Eng: UV1266 • Odo:\n"
+            "178,235 Kms\n"
+            "03/11/2026  2016 MAZDA MAZDA3 SP25 BN MY17                        $11,818.18    $1,181.82   $13,000.00\n"
+            "Reg: DJJ18J (NSW) • MTA: 281458 • Colour: BLUE\n"
+            "VIN: JM0BN523810105975 • Eng: PY20812712 • Odo:\n"
+            "125,481 Kms\n"
+            "REMIT PAYMENT TO                                                  Subtotal (Excl. GST)      $57,727.27\n"
+            "Bank: NAB                                                         Total GST (10%)           $5,772.73\n"
+            "BSB: 082748                                                       TOTAL AMOUNT DUE          $63,500.00\n"
+            "Account Number: 262311108\n"
+            "Account Name: CHRISTOPHER JAMES THORNTON\n"
+        ),
+    )
+    vehicles = parser.extract_all(raw)
+    assert len(vehicles) == 4
+    expected = [
+        ("MPB3XXMXC3JU70890", "DC16QZ", "2018", "FORD", "FOCUS", "SILVER", "M9DDJU70890", "7500.00"),
+        ("LSFAM11A9MA046909", "YJC78B", "2021", "LDV", "T60", "WHITE", "R9213015654", "12500.00"),
+        ("MPAUCS85GKT006954", "GEU08N", "2020", "ISUZU", "MU-X", "WHITE", "UV1266", "30500.00"),
+        ("JM0BN523810105975", "DJJ18J", "2016", "MAZDA", "MAZDA3", "BLUE", "PY20812712", "13000.00"),
+    ]
+    total_sum = 0.0
+    for v, (vin, rego, yr, mk, mdl_base, col, eng, price) in zip(vehicles, expected):
+        assert v.account_key == "THORNTON35405"
+        assert v.account_type == "PRIVATE"
+        assert v.invoice_no == "CT-VMA-CONS-01"
+        assert v.invoice_total == "63500.00"
+        assert v.has_tax_invoice is True
+        assert v.vin == vin
+        assert v.rego == rego
+        assert v.year == yr
+        assert v.make.upper() == mk
+        assert bw._split_model_for_carsplus(v.model)[0].upper() == mdl_base
+        assert v.colour.upper() == col
+        assert v.engine_no == eng
+        assert v.price == price
+        total_sum += float(v.price)
+    assert abs(total_sum - 63500.00) < 0.01
+
+
+def test_parse_all_mtas_from_dialog_text() -> None:
+    dlg_text = (
+        "carsplus(v3.43.1) - MTA Numbers\n"
+        "OK\n"
+        " 281830   DC16QZ          2018   FORD     FOCUS    HATCH\n"
+        " 281831   YJC78B          2021   LDV      T60      UTILITY\n"
+        " 281832   GEU08N          2020   ISUZU    MU-X     WAGON\n"
+        " 281833   DJJ18J          2016   MAZDA    MAZDA3   HATCH\n"
+    )
+    vehicles = [
+        bw.VehicleIntake(rego="DC16QZ"),
+        bw.VehicleIntake(rego="YJC78B"),
+        bw.VehicleIntake(rego="GEU08N"),
+        bw.VehicleIntake(rego="DJJ18J"),
+    ]
+    assert bw.CarsPlusDriver._parse_all_mtas_from_dialog_text(dlg_text, vehicles) == [
+        "281830",
+        "281831",
+        "281832",
+        "281833",
+    ]
+
+
+def test_live_multi_vehicle_batch_workflow_mixed_ppsr(tmp_path: Path) -> None:
+    cfg = make_test_config(tmp_path, dry_run=False)
+    monitor = MagicMock()
+    alerter = MagicMock()
+    carsplus = MagicMock()
+    ppsr_portal = MagicMock()
+    parser = MagicMock()
+
+    v1 = bw.VehicleIntake(
+        vendor_name="Christopher James Thornton",
+        account_key="THORNTON35405",
+        account_type="PRIVATE",
+        vin="MPB3XXMXC3JU70890",
+        rego="DC16QZ",
+        price="7500.00",
+        invoice_no="CT-VMA-CONS-01",
+        invoice_total="20000.00",
+        has_tax_invoice=True,
+    )
+    v2 = bw.VehicleIntake(
+        vendor_name="Christopher James Thornton",
+        account_key="THORNTON35405",
+        account_type="PRIVATE",
+        vin="LSFAM11A9MA046909",
+        rego="YJC78B",
+        price="12500.00",
+        invoice_no="CT-VMA-CONS-01",
+        invoice_total="20000.00",
+        has_tax_invoice=True,
+    )
+    parser.is_vehicle_email.return_value = True
+    parser.extract_all.return_value = [v1, v2]
+
+    carsplus.book_pickup_batch.return_value = [
+        bw.BookingResult(mta_no="281830", account_key="THORNTON35405"),
+        bw.BookingResult(mta_no="281831", account_key="THORNTON35405"),
+    ]
+    carsplus.create_ppsr_batch_multi.return_value = "49001"
+    ppsr_portal.submit_and_verify_batch_multi.return_value = {
+        v1.vin: bw.PpsrResult(batch_no="49001", vin=v1.vin, ppsr_status="CLEARED", wovr_status="CLEAR", result_url="http://ppsr/49001", stock_no="281830"),
+        v2.vin: bw.PpsrResult(batch_no="49001", vin=v2.vin, ppsr_status="ENCUMBERED", wovr_status="CLEAR", result_url="http://ppsr/49001", stock_no="281831"),
+    }
+
+    def _alter_side_effect(vehicle: bw.VehicleIntake, mta_no: str, allow_withhold_save: bool = False) -> bw.PaymentCheckStatus:
+        if allow_withhold_save:
+            return bw.PaymentCheckStatus("YES", "YES", "NO", "ENCUMBERED", "WITHHOLD")
+        return bw.PaymentCheckStatus("YES", "YES", "NO", "CLEARED", "OK TO PAY")
+
+    carsplus.alter_payment_status_to_ok.side_effect = _alter_side_effect
+
+    worker = bw.RpaWorker(
+        config=cfg,
+        monitor=monitor,
+        alerter=alerter,
+        parser=parser,
+        carsplus=carsplus,
+        ppsr_portal=ppsr_portal,
+    )
+    raw = _sample_valid_email("<multi-batch-mixed@example.com>")
+    outcome = worker.process_email(raw)
+
+    assert outcome.state == "MULTI_VEHICLE_PARTIAL_REVIEW"
+    # Step 1, 2a, 2b, 2c each ran ONCE as a batch!
+    carsplus.book_pickup_batch.assert_called_once_with([v1, v2])
+    carsplus.create_ppsr_batch_multi.assert_called_once_with([v1, v2], ["281830", "281831"])
+    ppsr_portal.submit_and_verify_batch_multi.assert_called_once_with("49001", [v1.vin, v2.vin])
+    carsplus.sync_ppsr_reply.assert_called_once()
+    # Step 3 ran ONCE per vehicle (cleared -> OK TO PAY, encumbered -> WITHHOLD + alert with invoice no)
+    assert carsplus.alter_payment_status_to_ok.call_count == 2
+    alerter.send_alert.assert_called_once()
+    assert "CT-VMA-CONS-01" in alerter.send_alert.call_args.kwargs["subject"]
+    assert v2.vin in alerter.send_alert.call_args.kwargs["subject"]
+    monitor.finalize_message.assert_called_once_with(raw.uid, target_folder=cfg.imap_manual_review_folder)
+
+
+def test_playwright_ppsr_portal_multi_vin_batch(tmp_path: Path) -> None:
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from urllib.parse import parse_qs, urlparse
+
+    vin1 = "MPB3XXMXC3JU70890"
+    vin2 = "LSFAM11A9MA046909"
+    retrieve_clicks = {"count": 0}
+
+    class MultiVinHandler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args) -> None:
+            return
+
+        def do_GET(self) -> None:
+            parsed = urlparse(self.path)
+            batch_num = parse_qs(parsed.query).get("BatchNum", ["49001"])[0]
+            if parsed.path.endswith("/PPSR-Batch.aspx"):
+                html = f"""
+                <html><body>
+                  <form method="POST" action="/PPSR/PPSR-Batch.aspx?BatchNum={batch_num}">
+                    <table>
+                      <tr><th>Stock</th><th>VIN</th><th>Send</th></tr>
+                      <tr><td>281830</td><td>{vin1}</td><td><input type="checkbox" name="s1" /></td></tr>
+                      <tr><td>281831</td><td>{vin2}</td><td><input type="checkbox" name="s2" checked /></td></tr>
+                    </table>
+                    <input type="submit" value="Send Batch" />
+                  </form>
+                </body></html>
+                """
+            elif parsed.path.endswith("/PPSRBatchResult.aspx"):
+                cert1 = '<a href="/cert1.pdf">View Certificate</a>' if retrieve_clicks["count"] >= 1 else ""
+                cert2 = '<a href="/cert2.pdf">View Certificate</a>' if retrieve_clicks["count"] >= 1 else ""
+                html = f"""
+                <html><body>
+                  <form method="POST" action="/PPSR/PPSRBatchResult.aspx?BatchNum={batch_num}">
+                    <table>
+                      <tr><th>Stock No.</th><th>VIN</th><th>PPSR Status</th><th>WOVR Status</th><th>Filename</th></tr>
+                      <tr><td>281830</td><td>{vin1}</td><td>CLEARED</td><td>CLEAR</td><td>{cert1}</td></tr>
+                      <tr><td>281831</td><td>{vin2}</td><td>ENCUMBERED</td><td>CLEAR</td><td>{cert2}</td></tr>
+                    </table>
+                    <input type="submit" value="Retrieve Certificates" />
+                  </form>
+                </body></html>
+                """
+            else:
+                self.send_response(404)
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(html.encode("utf-8"))
+
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            _ = self.rfile.read(length)
+            parsed = urlparse(self.path)
+            batch_num = parse_qs(parsed.query).get("BatchNum", ["49001"])[0]
+            if parsed.path.endswith("/PPSRBatchResult.aspx"):
+                retrieve_clicks["count"] += 1
+            self.send_response(302)
+            self.send_header("Location", f"/PPSR/PPSRBatchResult.aspx?BatchNum={batch_num}")
+            self.end_headers()
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), MultiVinHandler)
+    port = httpd.server_address[1]
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        cfg = make_test_config(tmp_path, dry_run=False)
+        cfg.ppsr_base_url = f"http://127.0.0.1:{port}/PPSR"
+        cfg.playwright_headless = True
+        driver = bw.PpsrPortalDriver(cfg)
+
+        results = driver.submit_and_verify_batch_multi("49001", [vin1, vin2])
+        assert retrieve_clicks["count"] == 1
+        assert results[vin1].is_cleared is True
+        assert results[vin1].stock_no == "281830"
+        assert results[vin2].is_cleared is False
+        assert results[vin2].ppsr_status == "ENCUMBERED"
+        assert results[vin2].stock_no == "281831"
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
 
 
 

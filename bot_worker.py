@@ -508,6 +508,11 @@ class VehicleIntake:
     style: str = ""
     colour: str = ""
     price: str = ""
+    engine_no: str = ""
+    odometer: str = ""
+    invoice_no: str = ""
+    invoice_date: str = ""
+    invoice_total: str = ""
     extraction_source: str = "regex"
     has_tax_invoice: bool = False
 
@@ -536,6 +541,11 @@ class VehicleIntake:
             "style": self.style,
             "colour": self.colour,
             "price": self.price,
+            "engine_no": self.engine_no,
+            "odometer": self.odometer,
+            "invoice_no": self.invoice_no,
+            "invoice_date": self.invoice_date,
+            "invoice_total": self.invoice_total,
             "extraction_source": self.extraction_source,
             "has_tax_invoice": "YES" if self.has_tax_invoice else "NO",
         }
@@ -1743,17 +1753,21 @@ class VehicleEmailParser:
         # Extract invoice-level vendor / account / tax-invoice metadata once
         base = self.extract(raw_email)
 
-        # Find the starting line for each vehicle block (walk up to 4 lines above each VIN)
+        # Find the starting line for each vehicle block (walk up to 5 lines above each VIN)
         stop_footer_re = re.compile(
-            r"(?i)^\s*(?:Balance\s+(?:Payable|Owing)|GST\s+Amount|Total\s+Amount\s+Due|BASIS\s+OF\s+SETTLEMENT|Subtotal)\b"
+            r"(?i)^\s*(?:Balance\s+(?:Payable|Owing)|GST\s+Amount|Total\s+Amount\s+Due|"
+            r"Total\s+GST|BASIS\s+OF\s+SETTLEMENT|Subtotal|REMIT\s+PAYMENT\s+TO)\b"
         )
-        header_re = re.compile(r"(?i)DESCRIPTION\s+OF\s+VEHICLE|REGISTRATION\s*No\.?|VEHICLE\s+SPECIFICATIONS")
+        header_re = re.compile(
+            r"(?i)DESCRIPTION\s+OF\s+VEHICLE|REGISTRATION\s*No\.?|VEHICLE\s+SPECIFICATIONS|"
+            r"VEHICLE\s+SALE\s+SCHEDULE|Sale\s+Date\s+Vehicle\s+Description"
+        )
 
         starts: List[int] = []
         for pos, (vin_idx, _vin) in enumerate(vin_locations):
             prev_vin_idx = vin_locations[pos - 1][0] if pos > 0 else -1
             best_start = vin_idx
-            for back in range(1, 5):
+            for back in range(1, 6):
                 cand_idx = vin_idx - back
                 if cand_idx <= prev_vin_idx or cand_idx < 0:
                     break
@@ -1807,9 +1821,36 @@ class VehicleEmailParser:
             item.vendor_name = base.vendor_name or item.vendor_name
             item.account_key = base.account_key or item.account_key
             item.account_type = base.account_type or item.account_type
+            item.invoice_no = base.invoice_no or item.invoice_no
+            item.invoice_date = base.invoice_date or item.invoice_date
+            item.invoice_total = base.invoice_total or base.price or item.invoice_total
             item.has_tax_invoice = base.has_tax_invoice
             self._resolve_vendor_map(item, full_text=f"{raw_email.subject}\n{raw_email.body_text}")
             results.append(item)
+
+        # Verify sum of line-item vehicle prices matches Balance Payable / Total Amount Due
+        if results and base.invoice_total:
+            try:
+                inv_total = float(base.invoice_total)
+                line_sum = sum(float(v.price) for v in results if v.price)
+                if abs(line_sum - inv_total) <= 0.05:
+                    LOGGER.info(
+                        "Multi-vehicle invoice %s total VERIFIED: sum of %d vehicles ($%.2f) == Invoice Total ($%.2f).",
+                        base.invoice_no or "<unknown>",
+                        len(results),
+                        line_sum,
+                        inv_total,
+                    )
+                else:
+                    LOGGER.warning(
+                        "Multi-vehicle invoice %s total MISMATCH: sum of %d vehicles ($%.2f) != Invoice Total ($%.2f).",
+                        base.invoice_no or "<unknown>",
+                        len(results),
+                        line_sum,
+                        inv_total,
+                    )
+            except ValueError:
+                pass
 
         return results
 
@@ -1986,7 +2027,7 @@ class VehicleEmailParser:
                 if re.fullmatch(r"(?:19[5-9]\d|20[0-4]\d)", tok):
                     continue
                 # Skip internal chassis/series codes like GSU50R when placed between model and trim (e.g. Kluger GSU50R GXL)
-                if model_tokens and re.fullmatch(r"[A-Z]{2,4}\d{2,3}[A-Z]?", tok):
+                if model_tokens and tok.upper() not in _MODEL_TRIM_TOKENS and re.fullmatch(r"[A-Z]{2,4}\d{2,3}[A-Z]?", tok):
                     continue
                 model_tokens.append(tok)
                 if len(model_tokens) >= 2:
@@ -2093,6 +2134,8 @@ class VehicleEmailParser:
         model = _extract_labeled_value(combined, [r"Model", r"Series"])
         style = _extract_labeled_value(combined, [r"Body\s*Style", r"Style", r"Body\s*Type", r"Body"])
         colour = _extract_labeled_value(combined, [r"Vehicle\s*Colou?r", r"Exterior\s*Colou?r", r"Colour", r"Color"])
+        if colour:
+            colour = re.split(r"\s*[•|,]\s*|\s{2,}", colour)[0].strip()
         if not colour:
             cm = re.search(
                 r"Odometer\s*/\s*Colou?r\s*[:\-]?\s*[^\r\n]*?/\s*([A-Za-z]+)",
@@ -2104,6 +2147,7 @@ class VehicleEmailParser:
 
         # Price: prioritize Balance Owing / Balance Payable / Total Amount Due / Total Inclusive of GST before ex-GST amounts
         price = ""
+        invoice_total = ""
         inc_gst_patterns = [
             re.compile(r"BALANCE\s+(?:OWING|PAYABLE)(?:\s*\([^)]*\))?\s*[:\-]?\s*\$\s*([\d,]+(?:\.\d{1,2})?)", re.IGNORECASE),
             re.compile(r"(?:TOTAL\s+)?AMOUNT\s+DUE\s*[:\-]?\s*\$\s*([\d,]+(?:\.\d{1,2})?)", re.IGNORECASE),
@@ -2115,6 +2159,7 @@ class VehicleEmailParser:
             if pm:
                 price = normalize_price(pm.group(1))
                 if price:
+                    invoice_total = price
                     break
 
         if not price:
@@ -2181,13 +2226,14 @@ class VehicleEmailParser:
                 if make:
                     break
 
-        if not year and matched_desc_line:
-            ym = re.search(r"\b(19[5-9]\d|20[0-4]\d)\b", matched_desc_line)
+        if not year and make:
+            ym = re.search(rf"\b(19[5-9]\d|20[0-4]\d)\s+{re.escape(make)}\b", combined, re.IGNORECASE)
             if ym and int(ym.group(1)) <= current_max_year:
                 year = ym.group(1)
 
-        if not year and make:
-            ym = re.search(rf"\b(19[5-9]\d|20[0-4]\d)\s+{re.escape(make)}\b", combined, re.IGNORECASE)
+        if not year and matched_desc_line:
+            desc_no_dates = re.sub(r"\b\d{1,2}/\d{1,2}/\d{2,4}\b", " ", matched_desc_line)
+            ym = re.search(r"\b(19[5-9]\d|20[0-4]\d)\b", desc_no_dates)
             if ym and int(ym.group(1)) <= current_max_year:
                 year = ym.group(1)
 
@@ -2268,6 +2314,29 @@ class VehicleEmailParser:
             if has_invoice_signal or vin_in_att:
                 has_tax_invoice = True
 
+        engine_no = _extract_labeled_value(combined, [r"Engine\s*(?:No|Number)", r"Engine", r"Eng"])
+        if engine_no:
+            engine_no = re.split(r"\s*[•|,]\s*|\s+", engine_no)[0].strip().upper()
+            if len(engine_no) < 4:
+                engine_no = ""
+
+        odometer = _extract_labeled_value(combined, [r"Odometer", r"Odo", r"Kms", r"Mileage"])
+        if odometer:
+            om = re.search(r"([\d,]{2,8})", odometer)
+            odometer = om.group(1).replace(",", "") if om else ""
+
+        invoice_no = _extract_labeled_value(combined, [r"Tax\s*Invoice\s*(?:No|Number|#)", r"Invoice\s*(?:No|Number|#)"])
+        if invoice_no:
+            invoice_no = re.split(r"\s*[•|,]\s*|\s+", invoice_no)[0].strip()
+        if not invoice_no:
+            im = re.search(r"\b((?:WI|CT-VMA|INV)[A-Z0-9\-]{3,20})\b", combined, re.IGNORECASE)
+            if im:
+                invoice_no = im.group(1).strip()
+
+        invoice_date = _extract_labeled_value(combined, [r"Invoice\s*Date", r"Date"])
+        if invoice_date:
+            invoice_date = re.split(r"\s{2,}|•|\|", invoice_date)[0].strip()
+
         return VehicleIntake(
             vendor_name=vendor_name,
             account_key=account_key,
@@ -2279,6 +2348,11 @@ class VehicleEmailParser:
             style=style,
             colour=colour,
             price=price,
+            engine_no=engine_no,
+            odometer=odometer,
+            invoice_no=invoice_no,
+            invoice_date=invoice_date,
+            invoice_total=invoice_total,
             extraction_source="regex",
             has_tax_invoice=has_tax_invoice,
         )
@@ -2347,6 +2421,11 @@ class VehicleEmailParser:
             style=primary.style or fallback.style,
             colour=primary.colour or fallback.colour,
             price=primary.price or fallback.price,
+            engine_no=primary.engine_no or fallback.engine_no,
+            odometer=primary.odometer or fallback.odometer,
+            invoice_no=primary.invoice_no or fallback.invoice_no,
+            invoice_date=primary.invoice_date or fallback.invoice_date,
+            invoice_total=primary.invoice_total or fallback.invoice_total,
             extraction_source="llm+regex",
             has_tax_invoice=primary.has_tax_invoice or fallback.has_tax_invoice,
         )
@@ -2505,6 +2584,9 @@ _MODEL_TRIM_TOKENS = {
     "OMEGA",
     "WORKMATE",
     "RUGGED",
+    "SPORT",
+    "PRO",
+    "SP25",
     "ROGUE",
     "CRUISER",
     "EDGE",
@@ -2980,49 +3062,75 @@ class CarsPlusDriver:
     # ------------------------------------------------------------------
 
     def book_pickup(self, vehicle: VehicleIntake) -> BookingResult:
+        return self.book_pickup_batch([vehicle])[0]
+
+    def book_pickup_batch(self, vehicles: Sequence[VehicleIntake]) -> List[BookingResult]:
+        """Step 1: Open Pickups ONCE, enter header ONCE, enter vehicles[0..N-1] on consecutive grid rows,
+        verify the grid Total matches the invoice sum, click OK ONCE, and return a BookingResult per vehicle."""
+        if not vehicles:
+            raise UiAutomationError("book_pickup_batch called with empty vehicle list.")
+        lead = vehicles[0]
         effective_account_type = (
-            vehicle.account_type
-            or self.config.vendor_account_types.get((vehicle.account_key or "").strip().upper(), "")
+            lead.account_type
+            or self.config.vendor_account_types.get((lead.account_key or "").strip().upper(), "")
             or self.config.pickup_account_type
         ).strip().upper()
+
         if self.config.dry_run:
-            fake_mta = f"DRY-MTA-{vehicle.vin[-6:]}"
-            acct = vehicle.account_key or f"LOOKUP({vehicle.vendor_name})"
+            acct = lead.account_key or f"LOOKUP({lead.vendor_name})"
             LOGGER.info(
-                "[DRY-RUN][Step 1] Daily Jobs > Pickup > Pickups (Ctrl+U): "
-                "AccountType=%s, Division=%s, Category=%s, Purch./Cons.=%s, AccountKey=%s",
+                "[DRY-RUN][Step 1] Daily Jobs > Pickup > Pickups (Ctrl+U) [%d vehicle(s)]: "
+                "AccountType=%s, Division=%s, Category=%s, Purch./Cons.=%s, AccountKey=%s, InvoiceNo=%s",
+                len(vehicles),
                 effective_account_type,
                 self.config.pickup_division,
                 self.config.pickup_category,
                 self.config.pickup_purch_cons,
                 acct,
+                lead.invoice_no or "<none>",
             )
+            results: List[BookingResult] = []
+            running_total = 0.0
+            for idx, v in enumerate(vehicles, start=1):
+                fake_mta = f"DRY-MTA-{v.vin[-6:]}"
+                try:
+                    running_total += float((v.price or "0").replace(",", "").replace("$", ""))
+                except ValueError:
+                    pass
+                LOGGER.info(
+                    "[DRY-RUN][Step 1] Vehicle Details row %d -> Rego=%s | Year=%s | Make=%s | Model=%s | Style=%s | Colour=%s | Price=%s | VIN=%s | EngineNo=%s",
+                    idx,
+                    v.rego,
+                    v.year,
+                    v.make,
+                    v.model,
+                    v.style,
+                    v.colour,
+                    v.price,
+                    v.vin,
+                    v.engine_no,
+                )
+                results.append(BookingResult(mta_no=fake_mta, account_key=acct, raw_confirmation="DRY-RUN"))
             LOGGER.info(
-                "[DRY-RUN][Step 1] Vehicle Details row 1 -> Rego=%s | Year=%s | Make=%s | Model=%s | Style=%s | Colour=%s | Price=%s | VIN=%s",
-                vehicle.rego,
-                vehicle.year,
-                vehicle.make,
-                vehicle.model,
-                vehicle.style,
-                vehicle.colour,
-                vehicle.price,
-                vehicle.vin,
+                "[DRY-RUN][Step 1] Verified grid Total=$%.2f across %d row(s); would click OK -> MTAs=%s",
+                running_total,
+                len(vehicles),
+                [r.mta_no for r in results],
             )
-            LOGGER.info("[DRY-RUN][Step 1] Would click OK and capture generated MTA No -> %s", fake_mta)
-            return BookingResult(mta_no=fake_mta, account_key=acct, raw_confirmation="DRY-RUN")
+            return results
 
         self.connect()
         self._retry("open_pickups", lambda: self._menu_or_hotkey("Daily Jobs->Pickup->Pickups", hotkey="^u"))
         pickups_win = self._wait_window("pickups_window")
 
-        # Populate header dropdowns
+        # Populate header dropdowns ONCE
         self._set_combo(pickups_win, "account_type", effective_account_type)
         self._set_combo(pickups_win, "division", self.config.pickup_division)
         self._set_combo(pickups_win, "category", self.config.pickup_category)
         self._set_combo(pickups_win, "purch_cons", self.config.pickup_purch_cons)
 
-        # Enter matched Account Key directly (skipping Search popup) OR search by Dealer Name
-        resolved_account_key = vehicle.account_key
+        # Enter matched Account Key directly (skipping Search popup) OR search by Dealer Name ONCE
+        resolved_account_key = lead.account_key
         if resolved_account_key:
             from pywinauto import keyboard as pwa_keyboard  # type: ignore[import-not-found]
             from pywinauto import mouse as pwa_mouse  # type: ignore[import-not-found]
@@ -3046,7 +3154,7 @@ class CarsPlusDriver:
             self._pause(0.8)
             self._dismiss_info_popup_if_present("pickup_account_key")
         else:
-            resolved_account_key = self._search_dealer_by_name(pickups_win, vehicle.vendor_name)
+            resolved_account_key = self._search_dealer_by_name(pickups_win, lead.vendor_name)
 
         # Switch to Vehicle Details tab (VB6 SSTabCtlWndClass shifts active tab's ApexGrid onscreen)
         grid = self._switch_to_vehicle_details_tab(pickups_win)
@@ -3291,33 +3399,6 @@ class CarsPlusDriver:
                     return True
             return False
 
-        model_base, model_detail = _split_model_for_carsplus(vehicle.model)
-        LOGGER.info(
-            "CarsPlus Model split: raw=%r -> Model=%r, Detail=%r",
-            vehicle.model,
-            model_base,
-            model_detail,
-        )
-
-        field_values = {
-            "Rego": vehicle.rego.strip().upper(),
-            "Year": vehicle.year.strip(),
-            "Make": vehicle.make.strip().upper(),
-            "Model": model_base,
-            "Style": vehicle.style.strip().upper(),
-            "Colour": vehicle.colour.strip().upper(),
-            "Price": vehicle.price.strip(),
-            "TransportCost": "",
-            "ArrivalInstructions": "",
-            "UnregisteredCode": "",
-            "VIN": vehicle.vin.strip().upper(),
-            "EngineNo": "",
-            "Detail": model_detail,
-            "State": "",
-            "RegExpiry": "",
-            "FixedPrice": "",
-        }
-        LOGGER.info("Populating Vehicle Details grid row 1 across %d columns: %s", len(self.config.pickup_grid_columns), self.config.pickup_grid_columns)
         main_hwnd = int(self._main_win.handle) if self._main_win is not None else 0
 
         def _ensure_carsplus_foreground() -> None:
@@ -3340,44 +3421,97 @@ class CarsPlusDriver:
             except Exception:
                 pass
 
-        for idx, col_name in enumerate(self.config.pickup_grid_columns):
-            val = field_values.get(col_name, "")
-            already_advanced = False
-            if col_name == "Model":
-                # Give CarsPlus a moment to load the Make-filtered Model dropdown box
-                self._pause(0.45)
-            if val:
-                _ensure_carsplus_foreground()
-                # NOTE: Never send {HOME}/{END} in Apex True DBGrid cell-navigation mode —
-                # {HOME} jumps back to column 1 (Rego) and {END} jumps to the last column!
-                # Single-clicking the cell or tabbing into it selects the whole cell so typing replaces it cleanly.
-                pwa_keyboard.send_keys(_escape_send_keys(val), with_spaces=True, pause=0.05)
-                self._pause(0.45)
+        for row_idx, vehicle in enumerate(vehicles):
+            model_base, model_detail = _split_model_for_carsplus(vehicle.model)
+            LOGGER.info(
+                "Populating Vehicle Details grid row %d/%d (Rego=%s, VIN=%s, Model=%r->%r/%r, Price=%s)",
+                row_idx + 1,
+                len(vehicles),
+                vehicle.rego,
+                vehicle.vin,
+                vehicle.model,
+                model_base,
+                model_detail,
+                vehicle.price,
+            )
+
+            field_values = {
+                "Rego": vehicle.rego.strip().upper(),
+                "Year": vehicle.year.strip(),
+                "Make": vehicle.make.strip().upper(),
+                "Model": model_base,
+                "Style": vehicle.style.strip().upper(),
+                "Colour": vehicle.colour.strip().upper(),
+                "Price": vehicle.price.strip(),
+                "TransportCost": "",
+                "ArrivalInstructions": "",
+                "UnregisteredCode": "",
+                "VIN": vehicle.vin.strip().upper(),
+                "EngineNo": vehicle.engine_no.strip().upper(),
+                "Detail": model_detail,
+                "State": "",
+                "RegExpiry": "",
+                "FixedPrice": "",
+            }
+
+            for col_name in self.config.pickup_grid_columns:
+                val = field_values.get(col_name, "")
+                already_advanced = False
                 if col_name == "Model":
-                    already_advanced = _select_from_grid_dropdown("Model", model_base, vehicle.model)
-            # Press TAB after every column — including the final column (FixedPrice) —
-            # unless dropdown acceptance ({ENTER}) already moved to the next column.
-            if not already_advanced:
-                _ensure_carsplus_foreground()
-                pwa_keyboard.send_keys("{TAB}", pause=0.05)
-                self._pause(0.45 if col_name in ("Rego", "VIN") else 0.28)
-            # CarsPlus pops up a '#32770' prompt when tabbing off Rego/VIN:
-            #   - "Vehicle Exists / Already exists on the system" -> STOP immediately (already in CarsPlus!)
-            #   - "This vehicle has been processed before with MTA No. ..." -> historical sale, OK to continue.
-            popup_msg = self._dismiss_info_popup_if_present(f"grid_{col_name}")
-            if popup_msg:
-                exists_info = self._parse_vehicle_exists_popup(popup_msg)
+                    # Give CarsPlus a moment to load the Make-filtered Model dropdown box
+                    self._pause(0.45)
+                if val:
+                    _ensure_carsplus_foreground()
+                    # NOTE: Never send {HOME}/{END} in Apex True DBGrid cell-navigation mode —
+                    # {HOME} jumps back to column 1 (Rego) and {END} jumps to the last column!
+                    # Single-clicking row 0 col 1 or tabbing past FixedPrice of row r-1 positions
+                    # the cursor cleanly at col 1 (Rego) of the new row.
+                    pwa_keyboard.send_keys(_escape_send_keys(val), with_spaces=True, pause=0.05)
+                    self._pause(0.45)
+                    if col_name == "Model":
+                        already_advanced = _select_from_grid_dropdown("Model", model_base, vehicle.model)
+                # Press TAB after every column — including the final column (FixedPrice) —
+                # which commits the current row, updates Total, AND advances into Row r+1, Col 1 (Rego).
+                if not already_advanced:
+                    _ensure_carsplus_foreground()
+                    pwa_keyboard.send_keys("{TAB}", pause=0.05)
+                    self._pause(0.45 if col_name in ("Rego", "VIN") else 0.28)
+                # CarsPlus pops up a '#32770' prompt when tabbing off Rego/VIN:
+                #   - "Vehicle Exists / Already exists on the system" -> STOP immediately (already in CarsPlus!)
+                #   - "This vehicle has been processed before with MTA No. ..." -> historical sale, OK to continue.
+                popup_msg = self._dismiss_info_popup_if_present(f"grid_r{row_idx + 1}_{col_name}")
+                if popup_msg:
+                    exists_info = self._parse_vehicle_exists_popup(popup_msg)
+                    if exists_info is not None:
+                        existing_mta, existing_status = exists_info
+                        LOGGER.warning(
+                            "STOPPING pickup batch on row %d/%d (Rego=%s / VIN=%s): CarsPlus reported vehicle already exists "
+                            "(MTA=%s, Status=%s): %s",
+                            row_idx + 1,
+                            len(vehicles),
+                            vehicle.rego,
+                            vehicle.vin,
+                            existing_mta or "<unknown>",
+                            existing_status or "<unknown>",
+                            popup_msg,
+                        )
+                        self._cancel_pickups_cleanly(pickups_win)
+                        raise DuplicateVehicleError(
+                            message=(
+                                f"Vehicle {vehicle.rego or vehicle.vin} already exists in CarsPlus "
+                                f"(MTA No: {existing_mta or 'unknown'}, Status: {existing_status or 'unknown'})."
+                            ),
+                            existing_mta=existing_mta,
+                            existing_status=existing_status,
+                        )
+                    self._pause(0.35)
+
+            self._pause(0.45)
+            post_popup = self._dismiss_info_popup_if_present(f"grid_r{row_idx + 1}_post_commit")
+            if post_popup:
+                exists_info = self._parse_vehicle_exists_popup(post_popup)
                 if exists_info is not None:
                     existing_mta, existing_status = exists_info
-                    LOGGER.warning(
-                        "STOPPING pickup for Rego=%s / VIN=%s: CarsPlus reported vehicle already exists "
-                        "(MTA=%s, Status=%s): %s",
-                        vehicle.rego,
-                        vehicle.vin,
-                        existing_mta or "<unknown>",
-                        existing_status or "<unknown>",
-                        popup_msg,
-                    )
                     self._cancel_pickups_cleanly(pickups_win)
                     raise DuplicateVehicleError(
                         message=(
@@ -3387,25 +3521,8 @@ class CarsPlusDriver:
                         existing_mta=existing_mta,
                         existing_status=existing_status,
                     )
-                self._pause(0.35)
 
-        self._pause(0.5)
-        post_popup = self._dismiss_info_popup_if_present("grid_post_commit")
-        if post_popup:
-            exists_info = self._parse_vehicle_exists_popup(post_popup)
-            if exists_info is not None:
-                existing_mta, existing_status = exists_info
-                self._cancel_pickups_cleanly(pickups_win)
-                raise DuplicateVehicleError(
-                    message=(
-                        f"Vehicle {vehicle.rego or vehicle.vin} already exists in CarsPlus "
-                        f"(MTA No: {existing_mta or 'unknown'}, Status: {existing_status or 'unknown'})."
-                    ),
-                    existing_mta=existing_mta,
-                    existing_status=existing_status,
-                )
-
-        # Verify the bottom 'Total' box updated (row committed) before clicking OK
+        # Verify the bottom 'Total' box matches the sum of all vehicles on the invoice before clicking OK
         def _read_pickup_total(log_candidates: bool = False) -> Optional[float]:
             try:
                 p_wrap = pickups_win.wrapper_object() if hasattr(pickups_win, "wrapper_object") else pickups_win
@@ -3429,27 +3546,45 @@ class CarsPlusDriver:
                 pass
             return None
 
-        expected_price = 0.0
-        try:
-            expected_price = float((vehicle.price or "0").replace(",", "").replace("$", ""))
-        except ValueError:
-            expected_price = 0.0
+        expected_total = 0.0
+        for v in vehicles:
+            try:
+                expected_total += float((v.price or "0").replace(",", "").replace("$", ""))
+            except ValueError:
+                pass
 
         total_val = _read_pickup_total(log_candidates=True)
         if total_val is not None:
-            LOGGER.info("Pickups Total after tabbing all columns: %.2f", total_val)
+            LOGGER.info(
+                "Pickups Total after %d row(s): $%.2f (expected sum: $%.2f)",
+                len(vehicles),
+                total_val,
+                expected_total,
+            )
             extra_tabs = 0
-            while expected_price > 0 and total_val == 0.0 and extra_tabs < 3:
+            while expected_total > 0 and abs(total_val - expected_total) > 0.05 and extra_tabs < 3:
                 extra_tabs += 1
-                LOGGER.info("Pickups Total is still 0.00; sending extra {TAB} (%d/3) to commit row...", extra_tabs)
+                LOGGER.info(
+                    "Pickups Total ($%.2f) != expected ($%.2f); sending extra {TAB} (%d/3) to commit final row...",
+                    total_val,
+                    expected_total,
+                    extra_tabs,
+                )
                 pwa_keyboard.send_keys("{TAB}", pause=0.05)
                 self._pause(0.45)
-                total_val = _read_pickup_total()
-                if total_val is not None:
-                    LOGGER.info("Pickups Total after extra {TAB} #%d: %.2f", extra_tabs, total_val)
-            if expected_price > 0 and total_val == 0.0:
+                new_total = _read_pickup_total()
+                if new_total is not None:
+                    total_val = new_total
+                    LOGGER.info("Pickups Total after extra {TAB} #%d: $%.2f", extra_tabs, total_val)
+            if expected_total > 0 and total_val == 0.0:
                 raise UiAutomationError(
-                    "Vehicle Details row did not commit (Pickups Total remained 0.00 after tabbing all columns); aborting before OK."
+                    "Vehicle Details rows did not commit (Pickups Total remained 0.00 after tabbing all columns); aborting before OK."
+                )
+            if expected_total > 0 and len(vehicles) > 1 and abs(total_val - expected_total) > 0.05:
+                self._cancel_pickups_cleanly(pickups_win)
+                raise UiAutomationError(
+                    f"Multi-vehicle Pickups Total mismatch: CarsPlus grid shows ${total_val:.2f}, "
+                    f"but expected invoice sum is ${expected_total:.2f}; cancelled Pickups before posting."
                 )
 
         # Capture MTA No if already visible before OK
@@ -3459,13 +3594,28 @@ class CarsPlusDriver:
         except Exception:
             pass
 
-        # Click OK to save (ctrl_id=4 on Pickups)
+        # Click OK ONCE to save the entire Pickup batch (ctrl_id=4 on Pickups)
         ok_btn = self._find_control(pickups_win, "pickups_ok_btn")
         ok_btn.click_input()
         self._pause(2.0)
 
-        mta_no, raw_msg = self._capture_mta_after_save(pre_ok_mta, pickups_win)
-        LOGGER.info("Booked vehicle VIN=%s in CarsPlus -> MTA No=%s (AccountKey=%s)", vehicle.vin, mta_no, resolved_account_key)
+        first_mta, raw_msg = self._capture_mta_after_save(pre_ok_mta, pickups_win)
+        mta_list = self._parse_all_mtas_from_dialog_text(raw_msg, vehicles)
+        if not mta_list and first_mta:
+            mta_list = [first_mta] + [""] * (len(vehicles) - 1)
+        elif len(mta_list) < len(vehicles):
+            mta_list.extend([""] * (len(vehicles) - len(mta_list)))
+
+        bookings: List[BookingResult] = []
+        for v, mta in zip(vehicles, mta_list):
+            LOGGER.info(
+                "Booked vehicle VIN=%s (Rego=%s) in CarsPlus -> MTA No=%s (AccountKey=%s)",
+                v.vin,
+                v.rego,
+                mta or "<pending-ppsr-stock-no>",
+                resolved_account_key,
+            )
+            bookings.append(BookingResult(mta_no=mta, account_key=resolved_account_key, raw_confirmation=raw_msg))
 
         # Close Pickups cleanly if CarsPlus reset it to a blank form after saving
         try:
@@ -3475,7 +3625,7 @@ class CarsPlusDriver:
         except Exception:
             pass
 
-        return BookingResult(mta_no=mta_no, account_key=resolved_account_key, raw_confirmation=raw_msg)
+        return bookings
 
     def _switch_to_vehicle_details_tab(self, pickups_win: Any) -> Any:
         """Activate the Vehicle Details tab on VB6 SSTabCtlWndClass until the large Vehicle Details ApexGrid moves onscreen."""
@@ -3835,6 +3985,53 @@ class CarsPlusDriver:
                 return m.group(1).strip()
         return ""
 
+    @staticmethod
+    def _parse_all_mtas_from_dialog_text(dlg_text: str, vehicles: Sequence[VehicleIntake]) -> List[str]:
+        """Parse all numeric MTA numbers from a multi-row 'MTA Numbers' dialog aligned to ``vehicles``.
+
+        Example multi-row CarsPlus dialog:
+            carsplus(v3.43.1) - MTA Numbers
+            OK
+             281830   DC16QZ          2018   FORD     FOCUS    HATCH
+             281831   YJC78B          2021   LDV      T60      UTILITY
+             281832   GEU08N          2020   ISUZU    MU-X     WAGON
+             281833   DJJ18J          2016   MAZDA    MAZDA3   HATCH
+        """
+        if not dlg_text:
+            return []
+        cleaned = re.sub(r"carsplus\s*\([^)]*\)", " ", dlg_text, flags=re.IGNORECASE)
+        row_entries: List[Tuple[str, str]] = []
+        for line in cleaned.splitlines():
+            m = re.match(r"^\s*(\d{5,9})\b(.*)$", line)
+            if m:
+                row_entries.append((m.group(1).strip(), m.group(2).upper()))
+
+        if not row_entries:
+            single = CarsPlusDriver._parse_mta_from_dialog_text(dlg_text)
+            return [single] if single else []
+
+        # Match each vehicle by Rego first, then fall back to remaining positional order
+        assigned: List[str] = [""] * len(vehicles)
+        used_indices: set[int] = set()
+        for v_idx, v in enumerate(vehicles):
+            rego_up = (v.rego or "").strip().upper()
+            if not rego_up:
+                continue
+            for r_idx, (mta_val, rest_up) in enumerate(row_entries):
+                if r_idx in used_indices:
+                    continue
+                if re.search(rf"(?<![A-Z0-9]){re.escape(rego_up)}(?![A-Z0-9])", rest_up):
+                    assigned[v_idx] = mta_val
+                    used_indices.add(r_idx)
+                    break
+
+        remaining_mtas = [mta_val for r_idx, (mta_val, _) in enumerate(row_entries) if r_idx not in used_indices]
+        rem_iter = iter(remaining_mtas)
+        for v_idx in range(len(vehicles)):
+            if not assigned[v_idx]:
+                assigned[v_idx] = next(rem_iter, "")
+        return assigned
+
     def _capture_mta_after_save(self, pre_ok_mta: str, pickups_win: Any) -> Tuple[str, str]:
         _, Desktop = self._import_pywinauto()
         main_hwnd = int(self._main_win.handle) if self._main_win is not None else 0
@@ -3895,13 +4092,24 @@ class CarsPlusDriver:
     # ------------------------------------------------------------------
 
     def create_ppsr_batch(self, vehicle: VehicleIntake, mta_no: str) -> str:
+        return self.create_ppsr_batch_multi([vehicle], [mta_no])
+
+    def create_ppsr_batch_multi(self, vehicles: Sequence[VehicleIntake], mta_nos: Sequence[str]) -> str:
+        """Step 2a: Open New PPSR Batch ONCE, click Manual Batch, add every MTA Number via Add Vehicle
+        on the same screen, click OK ONCE, and return the single BatchNum."""
+        if not vehicles:
+            raise UiAutomationError("create_ppsr_batch_multi called with empty vehicle list.")
+        clean_mtas = [str(m or "").strip() for m in mta_nos]
+        vins = [v.vin for v in vehicles]
+
         if self.config.dry_run:
             fake_batch = "999001"
             LOGGER.info(
-                "[DRY-RUN][Step 2a] Daily Jobs > PPSR - WOVR > New PPSR Batch: "
-                "Manual Batch -> MTA=%s -> Add Vehicle -> verify VIN=%s Status=NOT CHECKED -> OK (BatchNo=%s)",
-                mta_no,
-                vehicle.vin,
+                "[DRY-RUN][Step 2a] Daily Jobs > PPSR - WOVR > New PPSR Batch [%d vehicle(s)]: "
+                "Manual Batch -> add MTAs=%s (VINs=%s) -> OK (BatchNo=%s)",
+                len(vehicles),
+                clean_mtas,
+                vins,
                 fake_batch,
             )
             return fake_batch
@@ -3913,35 +4121,47 @@ class CarsPlusDriver:
         self._retry("open_new_ppsr_batch", lambda: self._menu_or_hotkey("Daily Jobs->PPSR - WOVR->New PPSR Batch"))
         batch_win = self._wait_window("ppsr_create_batch_window")
 
+        valid_mtas = [(m, v) for m, v in zip(clean_mtas, vehicles) if m and re.fullmatch(r"\d{4,9}", m)]
         used_manual_batch = False
-        if mta_no and re.fullmatch(r"\d{4,9}", str(mta_no).strip()):
+        if len(valid_mtas) == len(vehicles) and valid_mtas:
             try:
                 manual_btn = self._find_control(batch_win, "manual_batch_btn", timeout=4.0)
-                LOGGER.info("Clicking 'Manual Batch' on Vehicle - PPSR - Create Batch for MTA=%s...", mta_no)
+                LOGGER.info(
+                    "Clicking 'Manual Batch' on Vehicle - PPSR - Create Batch for %d MTA(s): %s",
+                    len(valid_mtas),
+                    [m for m, _ in valid_mtas],
+                )
                 manual_btn.click_input()
                 self._pause(0.6)
 
-                # In Manual Batch mode, MTA Number box (rel_y=126, rel_x=108) starts with '0' highlighted
-                try:
-                    mta_ctrl = self._find_control(batch_win, "manual_batch_mta_field", timeout=4.0)
-                    m_wrap = mta_ctrl.wrapper_object() if hasattr(mta_ctrl, "wrapper_object") else mta_ctrl
-                    mrect = m_wrap.rectangle()
-                    pwa_mouse.double_click(button="left", coords=(mrect.left + 8, (mrect.top + mrect.bottom) // 2))
-                    self._pause(0.2)
-                    pwa_keyboard.send_keys(
-                        "{BACKSPACE 8}{DELETE 8}" + _escape_send_keys(str(mta_no).strip()),
-                        pause=0.05,
-                    )
-                except Exception:
-                    # Fallback: Manual Batch automatically focuses MTA Number with '0' highlighted
-                    pwa_keyboard.send_keys(_escape_send_keys(str(mta_no).strip()), pause=0.05)
-
-                self._pause(0.35)
                 add_btn = self._find_control(batch_win, "add_vehicle_btn", timeout=4.0)
-                add_btn.click_input()
-                LOGGER.info("Clicked 'Add Vehicle' in Manual Batch for MTA=%s (VIN=%s).", mta_no, vehicle.vin)
-                self._pause(1.8)
-                self._dismiss_info_popup_if_present("ppsr_manual_add_vehicle")
+                for idx, (mta_val, v) in enumerate(valid_mtas, start=1):
+                    # In Manual Batch mode, MTA Number box (rel_y=126, rel_x=108) starts with '0' highlighted
+                    try:
+                        mta_ctrl = self._find_control(batch_win, "manual_batch_mta_field", timeout=4.0)
+                        m_wrap = mta_ctrl.wrapper_object() if hasattr(mta_ctrl, "wrapper_object") else mta_ctrl
+                        mrect = m_wrap.rectangle()
+                        pwa_mouse.double_click(button="left", coords=(mrect.left + 8, (mrect.top + mrect.bottom) // 2))
+                        self._pause(0.2)
+                        pwa_keyboard.send_keys(
+                            "{BACKSPACE 8}{DELETE 8}" + _escape_send_keys(mta_val),
+                            pause=0.05,
+                        )
+                    except Exception:
+                        pwa_keyboard.send_keys("{BACKSPACE 8}{DELETE 8}" + _escape_send_keys(mta_val), pause=0.05)
+
+                    self._pause(0.35)
+                    add_btn.click_input()
+                    LOGGER.info(
+                        "Clicked 'Add Vehicle' [%d/%d] in Manual Batch for MTA=%s (VIN=%s).",
+                        idx,
+                        len(valid_mtas),
+                        mta_val,
+                        v.vin,
+                    )
+                    self._pause(1.5)
+                    self._dismiss_info_popup_if_present(f"ppsr_manual_add_vehicle_{idx}")
+
                 used_manual_batch = True
             except Exception as exc:
                 LOGGER.warning("Manual Batch failed (%s); falling back to Automatic Batch (ITEMS RECEIVED -> Get Batch).", exc)
@@ -3954,18 +4174,21 @@ class CarsPlusDriver:
         # Verify target VIN / MTA No appears with Status NOT CHECKED when readable
         batch_text = self._read_window_all_text(batch_win)
         upper_text = batch_text.upper()
-        vin_present = vehicle.vin.upper() in upper_text or (bool(mta_no) and mta_no.upper() in upper_text)
+        any_present = any(
+            (v.vin.upper() in upper_text or (bool(m) and m.upper() in upper_text))
+            for v, m in zip(vehicles, clean_mtas)
+        )
         not_checked_present = "NOT CHECKED" in upper_text
-        if not vin_present:
+        if not any_present:
             LOGGER.info(
-                "Vehicle - PPSR - Create Batch grid is owner-drawn ApexGrid (proceeding to OK after %s for MTA=%s / VIN=%s).",
+                "Vehicle - PPSR - Create Batch grid is owner-drawn ApexGrid (proceeding to OK after %s for MTAs=%s / VINs=%s).",
                 "Manual Batch Add Vehicle" if used_manual_batch else "Get Batch",
-                mta_no,
-                vehicle.vin,
+                clean_mtas,
+                vins,
             )
         elif not not_checked_present:
             raise UiAutomationError(
-                f"Vehicle VIN={vehicle.vin} appeared in New PPSR Batch but status 'NOT CHECKED' was not confirmed."
+                f"Vehicles {vins} appeared in New PPSR Batch but status 'NOT CHECKED' was not confirmed."
             )
 
         batch_no = ""
@@ -3976,12 +4199,10 @@ class CarsPlusDriver:
             if m:
                 batch_no = m.group(1)
 
-        # Click OK (ctrl_id=13 on Vehicle - PPSR - Create Batch) — CarsPlus creates the batch and launches browser
+        # Click OK ONCE (ctrl_id=13 on Vehicle - PPSR - Create Batch) — CarsPlus creates the batch and launches browser
         self._find_control(batch_win, "batch_ok_btn").click_input()
         self._pause(2.5)
 
-        # CarsPlus automatically launches the user's default browser to:
-        #   http://192.168.199.12/PPSR/PPSR-Batch.aspx?BatchNum=<BatchNo>
         # Capture the authoritative BatchNum directly from that browser tab's address bar,
         # and close the duplicate tab if Playwright is launching its own Chromium window.
         browser_batch_no = self._capture_batch_no_from_browser(
@@ -3992,7 +4213,6 @@ class CarsPlusDriver:
             batch_no = browser_batch_no
 
         if not batch_no:
-            # Check confirmation popup or updated main window text for BatchNum
             try:
                 top_text = self._read_window_all_text(self._app.top_window())
                 m = re.search(r"Batch(?:Num|\s*No|\s*Number)?\s*[:=\-]?\s*(\d+)", top_text, re.IGNORECASE)
@@ -4001,7 +4221,7 @@ class CarsPlusDriver:
             except Exception:
                 pass
 
-        LOGGER.info("Created CarsPlus PPSR batch -> BatchNo=%s for VIN=%s", batch_no or "<not-captured>", vehicle.vin)
+        LOGGER.info("Created CarsPlus PPSR batch -> BatchNo=%s for %d vehicle(s): %s", batch_no or "<not-captured>", len(vehicles), vins)
         return batch_no
 
     @staticmethod
@@ -4593,25 +4813,39 @@ class PpsrPortalDriver:
 
     def submit_and_verify_batch(self, batch_no: str, vin: str) -> PpsrResult:
         target_vin = vin.strip().upper()
+        results = self.submit_and_verify_batch_multi(batch_no, [target_vin])
+        return results[target_vin]
+
+    def submit_and_verify_batch_multi(self, batch_no: str, vins: Sequence[str]) -> Dict[str, PpsrResult]:
+        """Step 2b: Open PPSR-Batch.aspx?BatchNum=<N> ONCE, tick Send for all target VINs,
+        click Send Batch ONCE, click Retrieve Certificates until all rows show View Certificate,
+        and return per-VIN PpsrResult mapping."""
+        target_vins = [v.strip().upper() for v in vins if v and v.strip()]
+        if not target_vins:
+            raise PpsrPortalError("submit_and_verify_batch_multi called with no VINs.")
         batch_url = self.build_batch_url(batch_no) if batch_no else f"{self.config.ppsr_base_url}/PPSR-Batch.aspx"
 
         if self.config.dry_run:
             result_url = f"{self.config.ppsr_base_url}/PPSRBatchResult.aspx?BatchNum={batch_no}"
             LOGGER.info(
-                "[DRY-RUN][Step 2b] Playwright would open/attach to %s, tick 'Send' for VIN=%s, "
-                "click 'Send Batch', wait for %s, and verify PPSR Status==CLEARED & WOVR Status==CLEAR",
+                "[DRY-RUN][Step 2b] Playwright would open/attach to %s, tick 'Send' for %d VIN(s)=%s, "
+                "click 'Send Batch', wait for %s, and verify PPSR/WOVR per VIN",
                 batch_url,
-                target_vin,
+                len(target_vins),
+                target_vins,
                 result_url,
             )
-            return PpsrResult(
-                batch_no=batch_no,
-                vin=target_vin,
-                ppsr_status="CLEARED",
-                wovr_status="CLEAR",
-                result_url=result_url,
-                evidence_path=None,
-            )
+            return {
+                tv: PpsrResult(
+                    batch_no=batch_no,
+                    vin=tv,
+                    ppsr_status="CLEARED",
+                    wovr_status="CLEAR",
+                    result_url=result_url,
+                    evidence_path=None,
+                )
+                for tv in target_vins
+            }
 
         if not batch_no and not self.config.playwright_cdp_url:
             raise PpsrPortalError(
@@ -4640,7 +4874,6 @@ class PpsrPortalDriver:
                 if self.config.playwright_cdp_url:
                     browser = pw.chromium.connect_over_cdp(self.config.playwright_cdp_url)
                     attached_cdp = True
-                    # Look for existing tab opened by CarsPlus matching PPSR-Batch.aspx
                     for ctx in browser.contexts:
                         for p in ctx.pages:
                             if "PPSR-Batch.aspx" in p.url and (not batch_no or f"BatchNum={batch_no}" in p.url):
@@ -4661,26 +4894,24 @@ class PpsrPortalDriver:
 
                 page.set_default_timeout(nav_timeout_ms)
 
-                # Extract BatchNum from URL if it wasn't read from Win32 dialog
                 if not batch_no:
                     parsed_qs = urllib.parse.parse_qs(urllib.parse.urlparse(page.url).query)
                     if "BatchNum" in parsed_qs and parsed_qs["BatchNum"]:
                         batch_no = parsed_qs["BatchNum"][0]
 
-                # Locate the table row containing our VIN
-                target_row = page.locator("tr").filter(has_text=re.compile(re.escape(target_vin), re.IGNORECASE)).first
-                target_row.wait_for(state="visible", timeout=nav_timeout_ms)
+                # Ensure Send checkbox is ticked for EVERY target VIN in this batch
+                for tv in target_vins:
+                    target_row = page.locator("tr").filter(has_text=re.compile(re.escape(tv), re.IGNORECASE)).first
+                    target_row.wait_for(state="visible", timeout=nav_timeout_ms)
+                    checkbox = target_row.locator("input[type='checkbox']").first
+                    checkbox.wait_for(state="visible", timeout=nav_timeout_ms)
+                    if not checkbox.is_checked():
+                        checkbox.check()
+                    if not checkbox.is_checked():
+                        raise PpsrPortalError(f"Failed to tick 'Send' checkbox for VIN={tv} on {page.url}")
+                    LOGGER.info("Confirmed 'Send' checkbox is ticked for VIN=%s (BatchNum=%s)", tv, batch_no)
 
-                # Ensure Send checkbox is ticked for our VIN
-                checkbox = target_row.locator("input[type='checkbox']").first
-                checkbox.wait_for(state="visible", timeout=nav_timeout_ms)
-                if not checkbox.is_checked():
-                    checkbox.check()
-                if not checkbox.is_checked():
-                    raise PpsrPortalError(f"Failed to tick 'Send' checkbox for VIN={target_vin} on {page.url}")
-                LOGGER.info("Confirmed 'Send' checkbox is ticked for VIN=%s (BatchNum=%s)", target_vin, batch_no)
-
-                # Click Send Batch and wait for redirect to PPSRBatchResult.aspx
+                # Click Send Batch ONCE and wait for redirect to PPSRBatchResult.aspx
                 send_btn = page.locator(
                     "input[type='submit'][value*='Send Batch' i], "
                     "input[type='button'][value*='Send Batch' i], "
@@ -4696,42 +4927,44 @@ class PpsrPortalDriver:
                 result_url = page.url
                 LOGGER.info("Redirected to PPSR result page: %s", result_url)
 
-                # On PPSRBatchResult.aspx, click 'Retrieve Certificates' repeatedly until
-                # the blue 'View Certificate' link appears in the target VIN's row (Filename column).
-                certificate_ready = self._retrieve_certificates_until_ready(
+                # Click 'Retrieve Certificates' repeatedly until ALL target VIN rows show 'View Certificate'
+                certificates_ready = self._retrieve_certificates_until_ready(
                     page=page,
-                    target_vin=target_vin,
+                    target_vin=target_vins,
                     batch_no=batch_no,
                     nav_timeout_ms=nav_timeout_ms,
                 )
 
-                # Save compliance screenshot evidence (after certificate link has appeared)
                 stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-                evidence_file = self.config.ppsr_evidence_dir / f"{target_vin}_batch_{batch_no or 'unknown'}_{stamp}.png"
+                file_prefix = target_vins[0] if len(target_vins) == 1 else f"multi_{len(target_vins)}vins"
+                evidence_file = self.config.ppsr_evidence_dir / f"{file_prefix}_batch_{batch_no or 'unknown'}_{stamp}.png"
                 page.screenshot(path=str(evidence_file), full_page=True)
 
-                ppsr_status, wovr_status, stock_no = self._parse_result_table(page, target_vin)
-                LOGGER.info(
-                    "PPSR result for VIN=%s (BatchNum=%s, StockNo/MTA=%s, ViewCert=%s): PPSR Status=%s, WOVR Status=%s",
-                    target_vin,
-                    batch_no,
-                    stock_no or "<none>",
-                    certificate_ready,
-                    ppsr_status,
-                    wovr_status,
-                )
-                return PpsrResult(
-                    batch_no=batch_no,
-                    vin=target_vin,
-                    ppsr_status=ppsr_status,
-                    wovr_status=wovr_status,
-                    result_url=result_url,
-                    evidence_path=str(evidence_file),
-                    stock_no=stock_no,
-                    certificate_ready=certificate_ready,
-                )
+                out: Dict[str, PpsrResult] = {}
+                for tv in target_vins:
+                    ppsr_status, wovr_status, stock_no = self._parse_result_table(page, tv)
+                    LOGGER.info(
+                        "PPSR result for VIN=%s (BatchNum=%s, StockNo/MTA=%s, ViewCert=%s): PPSR Status=%s, WOVR Status=%s",
+                        tv,
+                        batch_no,
+                        stock_no or "<none>",
+                        certificates_ready,
+                        ppsr_status,
+                        wovr_status,
+                    )
+                    out[tv] = PpsrResult(
+                        batch_no=batch_no,
+                        vin=tv,
+                        ppsr_status=ppsr_status,
+                        wovr_status=wovr_status,
+                        result_url=result_url,
+                        evidence_path=str(evidence_file),
+                        stock_no=stock_no,
+                        certificate_ready=certificates_ready,
+                    )
+                return out
             except PlaywrightTimeoutError as exc:
-                raise PpsrPortalError(f"Playwright timeout during PPSR batch {batch_no} for VIN {target_vin}: {exc}") from exc
+                raise PpsrPortalError(f"Playwright timeout during PPSR batch {batch_no} for VINs {target_vins}: {exc}") from exc
             finally:
                 if browser is not None and not attached_cdp:
                     browser.close()
@@ -4739,32 +4972,35 @@ class PpsrPortalDriver:
     def _retrieve_certificates_until_ready(
         self,
         page: Any,
-        target_vin: str,
+        target_vin: Any,
         batch_no: str,
         nav_timeout_ms: int,
     ) -> bool:
-        """Click 'Retrieve Certificates' on PPSRBatchResult.aspx until 'View Certificate' link appears."""
+        """Click 'Retrieve Certificates' on PPSRBatchResult.aspx until 'View Certificate' appears for all target VINs."""
+        vins_to_check = [target_vin] if isinstance(target_vin, str) else list(target_vin)
         retrieve_btn = page.locator(
             "input[type='submit'][value*='Retrieve Certificate' i], "
             "input[type='button'][value*='Retrieve Certificate' i], "
             "button:has-text('Retrieve Certificate')"
         ).first
 
-        def _has_view_certificate_link() -> bool:
+        def _all_have_view_certificate_link() -> bool:
             try:
-                vin_row = page.locator("tr").filter(has_text=re.compile(re.escape(target_vin), re.IGNORECASE)).first
-                if vin_row.count() == 0:
-                    return False
-                cert_link = vin_row.locator("a").filter(has_text=re.compile(r"View\s*Certificate", re.IGNORECASE)).first
-                return cert_link.count() > 0 and cert_link.is_visible()
+                for tv in vins_to_check:
+                    vin_row = page.locator("tr").filter(has_text=re.compile(re.escape(tv), re.IGNORECASE)).first
+                    if vin_row.count() == 0:
+                        return False
+                    cert_link = vin_row.locator("a").filter(has_text=re.compile(r"View\s*Certificate", re.IGNORECASE)).first
+                    if cert_link.count() == 0 or not cert_link.is_visible():
+                        return False
+                return True
             except Exception:
                 return False
 
-        if _has_view_certificate_link():
-            LOGGER.info("'View Certificate' link already present for VIN=%s (BatchNum=%s).", target_vin, batch_no)
+        if _all_have_view_certificate_link():
+            LOGGER.info("'View Certificate' link already present for VIN(s)=%s (BatchNum=%s).", vins_to_check, batch_no)
             return True
 
-        # Only loop if the portal renders a 'Retrieve Certificates' button
         try:
             if retrieve_btn.count() == 0 or not retrieve_btn.is_visible():
                 return False
@@ -4776,10 +5012,10 @@ class PpsrPortalDriver:
         while time.monotonic() < deadline and attempt < 15:
             attempt += 1
             LOGGER.info(
-                "Clicking 'Retrieve Certificates' on PPSRBatchResult.aspx (attempt %d, BatchNum=%s, VIN=%s)...",
+                "Clicking 'Retrieve Certificates' on PPSRBatchResult.aspx (attempt %d, BatchNum=%s, VINs=%s)...",
                 attempt,
                 batch_no,
-                target_vin,
+                vins_to_check,
             )
             try:
                 retrieve_btn.click(timeout=min(nav_timeout_ms, 10000))
@@ -4787,19 +5023,19 @@ class PpsrPortalDriver:
             except Exception as exc:
                 LOGGER.debug("Retrieve Certificates click/reload warning (attempt %d): %s", attempt, exc)
             time.sleep(2.5)
-            if _has_view_certificate_link():
+            if _all_have_view_certificate_link():
                 LOGGER.info(
-                    "'View Certificate' link appeared for VIN=%s (BatchNum=%s) after %d Retrieve Certificates click(s).",
-                    target_vin,
+                    "'View Certificate' link appeared for all %d VIN(s) (BatchNum=%s) after %d Retrieve Certificates click(s).",
+                    len(vins_to_check),
                     batch_no,
                     attempt,
                 )
                 return True
 
         LOGGER.warning(
-            "'View Certificate' link did not appear after %d 'Retrieve Certificates' attempt(s) for VIN=%s (BatchNum=%s).",
+            "'View Certificate' link did not appear after %d 'Retrieve Certificates' attempt(s) for VIN(s)=%s (BatchNum=%s).",
             attempt,
-            target_vin,
+            vins_to_check,
             batch_no,
         )
         return False
@@ -4918,57 +5154,236 @@ class RpaWorker:
         if len(vehicles) == 1:
             return self._process_single_vehicle(raw_email, vehicles[0], finalize_email=True)
 
+        return self._process_multi_vehicle_invoice(raw_email, vehicles)
+
+    def _process_multi_vehicle_invoice(
+        self,
+        raw_email: RawEmail,
+        vehicles: List[VehicleIntake],
+    ) -> ProcessingOutcome:
+        """Process a multi-vehicle wholesale invoice using single-screen multi-row Steps 1 & 2,
+        followed by one-vehicle-at-a-time Step 3 (Alter Payment Status)."""
+        inv_no = vehicles[0].invoice_no or raw_email.subject[:40]
         LOGGER.info(
-            "Detected multi-vehicle invoice/email (%d vehicles) in Subject=%r — processing sequentially.",
+            "Detected multi-vehicle invoice %s (%d vehicles) in Subject=%r — "
+            "Step 1 multi-row Pickups -> Step 2 single PPSR batch -> Step 3 per-vehicle Alter Payment Status.",
+            inv_no,
             len(vehicles),
             raw_email.subject,
         )
-        outcomes: List[ProcessingOutcome] = []
-        for idx, vehicle in enumerate(vehicles, start=1):
-            if self._stop_requested:
-                break
-            LOGGER.info(
-                "Multi-vehicle invoice [%d/%d]: VIN=%s Rego=%s Price=%s",
-                idx,
-                len(vehicles),
-                vehicle.vin,
-                vehicle.rego,
-                vehicle.price,
-            )
-            sub_email = RawEmail(
-                uid=raw_email.uid,
-                message_id=f"{raw_email.message_id}#vin={vehicle.vin or idx}",
-                sender=raw_email.sender,
-                subject=raw_email.subject,
-                date=raw_email.date,
-                body_text=raw_email.body_text,
-            )
-            outcomes.append(self._process_single_vehicle(sub_email, vehicle, finalize_email=False))
 
-        states = [o.state for o in outcomes]
-        any_error = any(s == "ERROR" for s in states)
-        any_review = any(
-            s in {"WITHHELD_PPSR_ALERT", "WITHHELD_COMPLIANCE_REVIEW", "MANUAL_REVIEW_MISSING_FIELDS", "MANUAL_REVIEW_DEALER_NOT_FOUND", "SKIPPED_ALREADY_IN_CARSPLUS"}
-            for s in states
-        )
-        agg_state = "ERROR" if any_error else ("MULTI_VEHICLE_PARTIAL_REVIEW" if any_review else "APPROVED_OK_TO_PAY")
-        agg_summary = (
-            f"Processed {len(outcomes)}/{len(vehicles)} vehicles from multi-vehicle invoice: "
-            + "; ".join(f"{(o.vehicle.vin if o.vehicle else '?')}={o.state}" for o in outcomes)
-        )
-        agg_outcome = ProcessingOutcome(
-            state=agg_state,
-            summary=agg_summary,
-            vehicle=outcomes[-1].vehicle if outcomes else None,
-            booking=outcomes[-1].booking if outcomes else None,
-            ppsr=outcomes[-1].ppsr if outcomes else None,
-            payment=outcomes[-1].payment if outcomes else None,
-        )
-        self.store.record(raw_email, agg_outcome, dry_run=self.config.dry_run)
-        if not any_error:
+        # Validate mandatory fields across all line items before touching CarsPlus
+        pending: List[VehicleIntake] = []
+        skipped_outcomes: List[ProcessingOutcome] = []
+        for idx, v in enumerate(vehicles, start=1):
+            LOGGER.info("Multi-vehicle line %d/%d: %s", idx, len(vehicles), json.dumps(v.to_log_dict()))
+            missing = v.missing_mandatory_fields(allow_dealer_name_search=self.config.allow_dealer_name_search)
+            if missing:
+                reason = f"Invoice {inv_no} vehicle #{idx} missing mandatory fields: {', '.join(missing)}"
+                LOGGER.warning("Flagging multi-vehicle invoice for MANUAL REVIEW: %s", reason)
+                self.alerter.send_alert(
+                    subject=f"Manual Review Required - Multi-Vehicle Invoice {inv_no}",
+                    body=f"{reason}\n\nExtracted Vehicle #{idx}:\n{json.dumps(v.to_log_dict(), indent=2)}\n",
+                )
+                outcome = ProcessingOutcome(state="MANUAL_REVIEW_MISSING_FIELDS", summary=reason, vehicle=v)
+                self.store.record(raw_email, outcome, dry_run=self.config.dry_run)
+                self.monitor.finalize_message(raw_email.uid, target_folder=self.config.imap_manual_review_folder)
+                return outcome
+            if not self.config.dry_run and self.store.is_vin_already_booked(v.vin):
+                reason = f"VIN {v.vin} (Invoice {inv_no}) already booked previously; skipping."
+                LOGGER.warning(reason)
+                skipped_outcomes.append(ProcessingOutcome(state="SKIPPED_DUPLICATE_VIN", summary=reason, vehicle=v))
+            else:
+                pending.append(v)
+
+        if not pending:
+            summary = f"All {len(vehicles)} vehicles on invoice {inv_no} were already processed previously."
+            agg = ProcessingOutcome(state="SKIPPED_DUPLICATE_VIN", summary=summary, vehicle=vehicles[-1])
+            self.store.record(raw_email, agg, dry_run=self.config.dry_run)
+            return agg
+
+        try:
+            # Step 1 (Single Pickups Screen, Multi-Row Grid)
+            bookings = self.carsplus.book_pickup_batch(pending)
+
+            # Step 2a (Single New PPSR Batch Screen, Multi-Row Manual Batch)
+            batch_no = self.carsplus.create_ppsr_batch_multi(pending, [b.mta_no for b in bookings])
+
+            # Step 2b (Single PPSR Portal Batch Submit, Per-VIN Results)
+            ppsr_by_vin = self.ppsr_portal.submit_and_verify_batch_multi(batch_no, [v.vin for v in pending])
+            for v, b in zip(pending, bookings):
+                ppsr_res = ppsr_by_vin.get(v.vin.upper())
+                if ppsr_res and ppsr_res.stock_no:
+                    b.mta_no = ppsr_res.stock_no
+
+            # Step 2c (Single CarsPlus Refresh on PPSR - Batch Details)
+            effective_batch_no = next((p.batch_no for p in ppsr_by_vin.values() if p.batch_no), batch_no)
+            self.carsplus.sync_ppsr_reply(effective_batch_no, pending[0], bookings[0].mta_no)
+
+            # Step 3 (Alter Payment Status — One Vehicle at a Time)
+            outcomes: List[ProcessingOutcome] = list(skipped_outcomes)
+            flagged_lines: List[str] = []
+            for idx, (vehicle, booking) in enumerate(zip(pending, bookings), start=1):
+                if self._stop_requested:
+                    break
+                ppsr_result = ppsr_by_vin[vehicle.vin.upper()]
+                sub_email = RawEmail(
+                    uid=raw_email.uid,
+                    message_id=f"{raw_email.message_id}#vin={vehicle.vin}",
+                    sender=raw_email.sender,
+                    subject=raw_email.subject,
+                    date=raw_email.date,
+                    body_text=raw_email.body_text,
+                )
+
+                if not ppsr_result.is_cleared:
+                    withhold_payment: Optional[PaymentCheckStatus] = None
+                    try:
+                        withhold_payment = self.carsplus.alter_payment_status_to_ok(
+                            vehicle, booking.mta_no, allow_withhold_save=True
+                        )
+                    except Exception as exc:
+                        LOGGER.warning(
+                            "Could not record statutory doc flags on WITHHOLD vehicle MTA=%s (Invoice %s): %s",
+                            booking.mta_no,
+                            inv_no,
+                            exc,
+                        )
+                    summary = (
+                        f"[EXCEPTION] Invoice={inv_no} VIN={vehicle.vin} (MTA={booking.mta_no}): "
+                        f"PPSR={ppsr_result.ppsr_status}, WOVR={ppsr_result.wovr_status}. Payment left WITHHOLD."
+                    )
+                    LOGGER.warning(summary)
+                    flagged_lines.append(summary)
+                    self.alerter.send_alert(
+                        subject=f"WITHHOLD ALERT - PPSR Not Cleared (Invoice {inv_no} / VIN {vehicle.vin} / MTA {booking.mta_no})",
+                        body=(
+                            f"Vehicle on consolidated invoice {inv_no} failed automated PPSR/WOVR clearance check.\n"
+                            f"Payment Status has been left as WITHHOLD for manual review.\n\n"
+                            f"Invoice No: {inv_no}\n"
+                            f"VIN: {vehicle.vin}\n"
+                            f"Rego: {vehicle.rego}\n"
+                            f"MTA No: {booking.mta_no}\n"
+                            f"Account Key: {booking.account_key}\n"
+                            f"Batch No: {ppsr_result.batch_no}\n"
+                            f"PPSR Status: {ppsr_result.ppsr_status}\n"
+                            f"WOVR Status: {ppsr_result.wovr_status}\n"
+                            f"Result URL: {ppsr_result.result_url}\n"
+                            f"Evidence Screenshot: {ppsr_result.evidence_path or 'N/A'}\n"
+                        ),
+                    )
+                    item_outcome = ProcessingOutcome(
+                        state="WITHHELD_PPSR_ALERT",
+                        summary=summary,
+                        vehicle=vehicle,
+                        booking=booking,
+                        ppsr=ppsr_result,
+                        payment=withhold_payment,
+                    )
+                    self.store.record(sub_email, item_outcome, dry_run=self.config.dry_run)
+                    outcomes.append(item_outcome)
+                    continue
+
+                payment_status = self.carsplus.alter_payment_status_to_ok(vehicle, booking.mta_no)
+                if not payment_status.is_compliant:
+                    summary = (
+                        f"[EXCEPTION] Invoice={inv_no} VIN={vehicle.vin} (MTA={booking.mta_no}): "
+                        f"Payment Status left '{payment_status.payment_status}': "
+                        + "; ".join(payment_status.compliance_failures())
+                    )
+                    LOGGER.warning(summary)
+                    flagged_lines.append(summary)
+                    self.alerter.send_alert(
+                        subject=f"Payment Withheld - Compliance Incomplete (Invoice {inv_no} / MTA {booking.mta_no})",
+                        body=f"{summary}\n",
+                    )
+                    item_outcome = ProcessingOutcome(
+                        state="WITHHELD_COMPLIANCE_REVIEW",
+                        summary=summary,
+                        vehicle=vehicle,
+                        booking=booking,
+                        ppsr=ppsr_result,
+                        payment=payment_status,
+                    )
+                    self.store.record(sub_email, item_outcome, dry_run=self.config.dry_run)
+                    outcomes.append(item_outcome)
+                    continue
+
+                summary = (
+                    f"Invoice={inv_no} [{idx}/{len(pending)}] PPSR CLEARED (Batch {ppsr_result.batch_no}), "
+                    f"Payment Status={payment_status.payment_status} for VIN={vehicle.vin} (MTA={booking.mta_no})."
+                )
+                LOGGER.info(summary)
+                item_outcome = ProcessingOutcome(
+                    state="APPROVED_OK_TO_PAY",
+                    summary=summary,
+                    vehicle=vehicle,
+                    booking=booking,
+                    ppsr=ppsr_result,
+                    payment=payment_status,
+                )
+                self.store.record(sub_email, item_outcome, dry_run=self.config.dry_run)
+                outcomes.append(item_outcome)
+
+            states = [o.state for o in outcomes]
+            any_review = any(s not in {"APPROVED_OK_TO_PAY", "SKIPPED_DUPLICATE_VIN"} for s in states)
+            agg_state = "MULTI_VEHICLE_PARTIAL_REVIEW" if any_review else "APPROVED_OK_TO_PAY"
+            agg_summary = (
+                f"Processed {len(outcomes)}/{len(vehicles)} vehicles on invoice {inv_no} "
+                f"(Batch {effective_batch_no}): "
+                + "; ".join(f"{(o.vehicle.vin if o.vehicle else '?')}={o.state}" for o in outcomes)
+            )
+            agg_outcome = ProcessingOutcome(
+                state=agg_state,
+                summary=agg_summary,
+                vehicle=outcomes[-1].vehicle if outcomes else None,
+                booking=outcomes[-1].booking if outcomes else None,
+                ppsr=outcomes[-1].ppsr if outcomes else None,
+                payment=outcomes[-1].payment if outcomes else None,
+            )
+            self.store.record(raw_email, agg_outcome, dry_run=self.config.dry_run)
             target_folder = self.config.imap_manual_review_folder if any_review else self.config.imap_processed_folder
             self.monitor.finalize_message(raw_email.uid, target_folder=target_folder)
-        return agg_outcome
+            return agg_outcome
+
+        except DuplicateVehicleError as exc:
+            LOGGER.warning(
+                "Stopped multi-vehicle invoice %s: vehicle already exists in CarsPlus (MTA=%s, Status=%s).",
+                inv_no,
+                exc.existing_mta or "<unknown>",
+                exc.existing_status or "<unknown>",
+            )
+            self.alerter.send_alert(
+                subject=f"Duplicate Vehicle Stopped - Invoice {inv_no} (MTA {exc.existing_mta or 'unknown'})",
+                body=(
+                    f"Automated multi-vehicle pickup for invoice {inv_no} was STOPPED because CarsPlus reported "
+                    f"a vehicle on this invoice already exists on the system.\n\n"
+                    f"Detail: {exc}\n"
+                    f"Existing MTA No: {exc.existing_mta or 'unknown'}\n"
+                    f"Existing Status: {exc.existing_status or 'unknown'}\n"
+                ),
+            )
+            outcome = ProcessingOutcome(
+                state="SKIPPED_ALREADY_IN_CARSPLUS",
+                summary=str(exc),
+                vehicle=pending[0],
+                booking=BookingResult(mta_no=exc.existing_mta, account_key=pending[0].account_key, raw_confirmation=str(exc))
+                if exc.existing_mta
+                else None,
+            )
+            self.store.record(raw_email, outcome, dry_run=self.config.dry_run)
+            self.monitor.finalize_message(raw_email.uid, target_folder=self.config.imap_manual_review_folder)
+            return outcome
+
+        except Exception as exc:
+            LOGGER.exception("RPA error while processing multi-vehicle invoice %s: %s", inv_no, exc)
+            self.alerter.send_alert(
+                subject=f"RPA Error Processing Multi-Vehicle Invoice ({inv_no})",
+                body=f"An error occurred while processing multi-vehicle invoice {inv_no}:\n\n{exc}\n",
+            )
+            outcome = ProcessingOutcome(state="ERROR", summary=str(exc), vehicle=pending[0])
+            self.store.record(raw_email, outcome, dry_run=self.config.dry_run)
+            return outcome
 
     def _process_single_vehicle(
         self,
