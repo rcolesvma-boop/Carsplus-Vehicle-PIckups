@@ -1001,6 +1001,95 @@ def test_manheim_purchase_confirmation_extraction(tmp_path: Path) -> None:
     assert v.has_tax_invoice is False
 
 
+def test_max_orman_toyota_multi_vehicle_invoice_extraction(tmp_path: Path) -> None:
+    import json
+
+    cfg = make_test_config(tmp_path, dry_run=True)
+    raw_map = json.loads(Path("vendor_map.example.json").read_text(encoding="utf-8"))
+    cfg.apply_vendor_map(raw_map)
+    parser = bw.VehicleEmailParser(cfg)
+    raw = bw.RawEmail(
+        uid="604",
+        message_id="<max-orman-wi12000062@example.com>",
+        sender="Titles <titles@valleyauctions.com.au>",
+        subject="Fw: Wholesale Tax Invoice WI12000062",
+        date="Thu, 19 Nov 2026 11:00:00 +1100",
+        body_text=(
+            "--- PDF ATTACHMENT: WI12000062.pdf ---\n"
+            "Max Orman Toyota                    WHOLESALE TAX INVOICE\n"
+            "Vehicle Sales                       T 02 6792 2788\n"
+            "160 Maitland Street                 sales@maxormantoyota.com.au\n"
+            "Narrabri, NSW, 2390                 Customer Copy\n"
+            "ABN: 81 000 595 068   ACN: 000 595 068\n"
+            "MVDL: 1949            MVRL: 7532\n"
+            "INVOICE TO\n"
+            "VALLEY MOTOR AUCTIONS PTY LTD\n"
+            "DESCRIPTION OF VEHICLE                                REGISTRATION No.  OUR REFERENCE   SALE PRICE\n"
+            "TOYOTA KLUGER GX AWD 3.5L PETROL AUTOMATIC            CS36CM            U3505           $7,000.00\n"
+            "WAGON 9T87120 003\n"
+            "VIN: 5TDBZ3FH90S916847\n"
+            "ENGINE: 2GR8392601\n"
+            "BUILD DATE: 01/09/18\n"
+            "ODO: 232331\n"
+            "PPSR: 9333236668330001\n"
+            "TOYOTA PRADO GXL 2.8L T DIESEL AUTOMATIC WAGON        930ZAL            U3504           $27,000.00\n"
+            "4277430 002\n"
+            "VIN: JTEBR3FJ10K135665\n"
+            "ENGINE: 1GD8416895\n"
+            "BUILD DATE: 01/03/19\n"
+            "ODO: 177804\n"
+            "PPSR: 9655818642660001\n"
+            "TOYOTA LANDCRUISER WAGON SAHARA 4.5L T DIESEL         DYM31V            U3502           $50,000.00\n"
+            "AUTOMATIC 5450790 001\n"
+            "VIN: JTMHV05J904262565\n"
+            "ENGINE: 1VD0448935\n"
+            "BUILD DATE: 01/07/18\n"
+            "ODO: 297356\n"
+            "PPSR: 9850919663470001\n"
+            "TOYOTA LANDCRUISER WAGON SAHARA 3.3L DIESEL           DR16TT            U3498           $92,800.00\n"
+            "AUTOMATIC 5E55190 001\n"
+            "VIN: JTMAA7BJ904004928\n"
+            "ENGINE: F33A0006450\n"
+            "BUILD DATE: 01/11/21\n"
+            "ODO: 116408\n"
+            "PPSR: 3326027215760001\n"
+            "Balance Payable (Includes GST)                                                          $176,800.00\n"
+            "GST Amount                                                                              $16,072.72\n"
+            "BASIS OF SETTLEMENT\n"
+            "Please remit payment to\n"
+            "Name: Max Orman Holdings Pty Ltd\n"
+            "BSB: 082-731   Acc No: 925 753 610\n"
+        ),
+    )
+    vehicles = parser.extract_all(raw)
+    assert len(vehicles) == 4
+    expected = [
+        ("5TDBZ3FH90S916847", "CS36CM", "2018", "TOYOTA", "KLUGER", "7000.00"),
+        ("JTEBR3FJ10K135665", "930ZAL", "2019", "TOYOTA", "PRADO", "27000.00"),
+        ("JTMHV05J904262565", "DYM31V", "2018", "TOYOTA", "LANDCRUISER", "50000.00"),
+        ("JTMAA7BJ904004928", "DR16TT", "2021", "TOYOTA", "LANDCRUISER", "92800.00"),
+    ]
+    for v, (vin, rego, yr, mk, mdl_base, price) in zip(vehicles, expected):
+        assert v.account_key == "1949"
+        assert v.account_type == "DEALER"
+        assert v.has_tax_invoice is True
+        assert v.vin == vin
+        assert v.rego == rego
+        assert v.year == yr
+        assert v.make.upper() == mk
+        assert bw._split_model_for_carsplus(v.model)[0].upper() == mdl_base
+        assert v.price == price
+
+    # Verify RpaWorker processes all 4 vehicles sequentially
+    monitor = MagicMock()
+    alerter = MagicMock()
+    worker = bw.RpaWorker(config=cfg, monitor=monitor, alerter=alerter, parser=parser)
+    outcome = worker.process_email(raw)
+    assert outcome.state == "APPROVED_OK_TO_PAY"
+    assert "4/4 vehicles" in outcome.summary
+    monitor.finalize_message.assert_called_once()
+
+
 
 
 

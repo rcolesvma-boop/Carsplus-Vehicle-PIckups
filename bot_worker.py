@@ -1716,6 +1716,103 @@ class VehicleEmailParser:
         self._resolve_vendor_map(regex_result, full_text=raw_text)
         return regex_result
 
+    def extract_all(self, raw_email: RawEmail) -> List[VehicleIntake]:
+        """Extract one or more VehicleIntake records from an email/invoice.
+
+        For single-vehicle emails, returns [self.extract(raw_email)] unchanged.
+        For multi-vehicle wholesale tax invoices (e.g. Max Orman Toyota WI12000062
+        listing 4 vehicles on one PDF), splits the invoice into per-vehicle chunks
+        so each vehicle keeps its own Rego, Year, Make, Model, VIN, and individual Sale Price.
+        """
+        cleaned_body = self._strip_noise_urls(raw_email.body_text or "")
+        lines = cleaned_body.splitlines()
+
+        vin_locations: List[Tuple[int, str]] = []
+        seen_vins: set[str] = set()
+        for idx, line in enumerate(lines):
+            # Look for explicit VIN labels first, then standalone 17-char ISO 3779 tokens
+            for m in re.finditer(r"(?<![A-Z0-9])([A-HJ-NPR-Z0-9]{17})(?![A-Z0-9])", line.upper()):
+                cand = m.group(1)
+                if is_valid_vin(cand) and cand not in seen_vins:
+                    seen_vins.add(cand)
+                    vin_locations.append((idx, cand))
+
+        if len(vin_locations) <= 1:
+            return [self.extract(raw_email)]
+
+        # Extract invoice-level vendor / account / tax-invoice metadata once
+        base = self.extract(raw_email)
+
+        # Find the starting line for each vehicle block (walk up to 4 lines above each VIN)
+        stop_footer_re = re.compile(
+            r"(?i)^\s*(?:Balance\s+(?:Payable|Owing)|GST\s+Amount|Total\s+Amount\s+Due|BASIS\s+OF\s+SETTLEMENT|Subtotal)\b"
+        )
+        header_re = re.compile(r"(?i)DESCRIPTION\s+OF\s+VEHICLE|REGISTRATION\s*No\.?|VEHICLE\s+SPECIFICATIONS")
+
+        starts: List[int] = []
+        for pos, (vin_idx, _vin) in enumerate(vin_locations):
+            prev_vin_idx = vin_locations[pos - 1][0] if pos > 0 else -1
+            best_start = vin_idx
+            for back in range(1, 5):
+                cand_idx = vin_idx - back
+                if cand_idx <= prev_vin_idx or cand_idx < 0:
+                    break
+                ln = lines[cand_idx].strip()
+                if not ln or header_re.search(ln):
+                    break
+                if re.match(r"^(?:PPSR|ODO|BUILD\s*DATE|ENGINE)\s*[:\-]", ln, re.IGNORECASE):
+                    break
+                best_start = cand_idx
+                # Stop walking back once we hit a line with a known make or dollar sale price
+                mk, _ = self._extract_make_model_from_line(ln)
+                if mk or "$" in ln:
+                    break
+            starts.append(best_start)
+
+        results: List[VehicleIntake] = []
+        for pos, (vin_idx, target_vin) in enumerate(vin_locations):
+            start_idx = starts[pos]
+            end_idx = starts[pos + 1] if pos + 1 < len(starts) else len(lines)
+            chunk_lines: List[str] = []
+            for ln in lines[start_idx:end_idx]:
+                if stop_footer_re.search(ln):
+                    break
+                chunk_lines.append(ln)
+            chunk_text = "\n".join(chunk_lines)
+            chunk_email = RawEmail(
+                uid=raw_email.uid,
+                message_id=raw_email.message_id,
+                sender=raw_email.sender,
+                subject="",
+                date=raw_email.date,
+                body_text=chunk_text,
+            )
+            item = self._extract_regex(chunk_email)
+            item.vin = target_vin
+            # Tabular multi-vehicle row rego fallback (e.g. "TOYOTA KLUGER ...  CS36CM  U3505  $7,000.00")
+            if not item.rego and chunk_lines:
+                first_row = chunk_lines[0]
+                parts = [p.strip() for p in re.split(r"\s{2,}", first_row.strip()) if p.strip()]
+                for part in parts[1:]:
+                    up = part.upper()
+                    if (
+                        re.fullmatch(r"[A-Z0-9]{5,7}", up)
+                        and any(ch.isalpha() for ch in up)
+                        and any(ch.isdigit() for ch in up)
+                        and not re.fullmatch(r"U\d{4,6}", up)
+                        and not is_valid_vin(up)
+                    ):
+                        item.rego = up
+                        break
+            item.vendor_name = base.vendor_name or item.vendor_name
+            item.account_key = base.account_key or item.account_key
+            item.account_type = base.account_type or item.account_type
+            item.has_tax_invoice = base.has_tax_invoice
+            self._resolve_vendor_map(item, full_text=f"{raw_email.subject}\n{raw_email.body_text}")
+            results.append(item)
+
+        return results
+
     def _strip_noise_urls(self, text: str) -> str:
         cleaned = re.sub(r"<(?:https?|mailto|tel):[^>]+>", " ", text, flags=re.IGNORECASE)
         cleaned = re.sub(r"https?://\S+", " ", cleaned, flags=re.IGNORECASE)
@@ -4817,7 +4914,68 @@ class RpaWorker:
             self.store.record(raw_email, outcome, dry_run=self.config.dry_run)
             return outcome
 
-        vehicle = self.parser.extract(raw_email)
+        vehicles = self.parser.extract_all(raw_email)
+        if len(vehicles) == 1:
+            return self._process_single_vehicle(raw_email, vehicles[0], finalize_email=True)
+
+        LOGGER.info(
+            "Detected multi-vehicle invoice/email (%d vehicles) in Subject=%r — processing sequentially.",
+            len(vehicles),
+            raw_email.subject,
+        )
+        outcomes: List[ProcessingOutcome] = []
+        for idx, vehicle in enumerate(vehicles, start=1):
+            if self._stop_requested:
+                break
+            LOGGER.info(
+                "Multi-vehicle invoice [%d/%d]: VIN=%s Rego=%s Price=%s",
+                idx,
+                len(vehicles),
+                vehicle.vin,
+                vehicle.rego,
+                vehicle.price,
+            )
+            sub_email = RawEmail(
+                uid=raw_email.uid,
+                message_id=f"{raw_email.message_id}#vin={vehicle.vin or idx}",
+                sender=raw_email.sender,
+                subject=raw_email.subject,
+                date=raw_email.date,
+                body_text=raw_email.body_text,
+            )
+            outcomes.append(self._process_single_vehicle(sub_email, vehicle, finalize_email=False))
+
+        states = [o.state for o in outcomes]
+        any_error = any(s == "ERROR" for s in states)
+        any_review = any(
+            s in {"WITHHELD_PPSR_ALERT", "WITHHELD_COMPLIANCE_REVIEW", "MANUAL_REVIEW_MISSING_FIELDS", "MANUAL_REVIEW_DEALER_NOT_FOUND", "SKIPPED_ALREADY_IN_CARSPLUS"}
+            for s in states
+        )
+        agg_state = "ERROR" if any_error else ("MULTI_VEHICLE_PARTIAL_REVIEW" if any_review else "APPROVED_OK_TO_PAY")
+        agg_summary = (
+            f"Processed {len(outcomes)}/{len(vehicles)} vehicles from multi-vehicle invoice: "
+            + "; ".join(f"{(o.vehicle.vin if o.vehicle else '?')}={o.state}" for o in outcomes)
+        )
+        agg_outcome = ProcessingOutcome(
+            state=agg_state,
+            summary=agg_summary,
+            vehicle=outcomes[-1].vehicle if outcomes else None,
+            booking=outcomes[-1].booking if outcomes else None,
+            ppsr=outcomes[-1].ppsr if outcomes else None,
+            payment=outcomes[-1].payment if outcomes else None,
+        )
+        self.store.record(raw_email, agg_outcome, dry_run=self.config.dry_run)
+        if not any_error:
+            target_folder = self.config.imap_manual_review_folder if any_review else self.config.imap_processed_folder
+            self.monitor.finalize_message(raw_email.uid, target_folder=target_folder)
+        return agg_outcome
+
+    def _process_single_vehicle(
+        self,
+        raw_email: RawEmail,
+        vehicle: VehicleIntake,
+        finalize_email: bool = True,
+    ) -> ProcessingOutcome:
         LOGGER.info("Extracted vehicle intake fields: %s", json.dumps(vehicle.to_log_dict()))
 
         missing = vehicle.missing_mandatory_fields(allow_dealer_name_search=self.config.allow_dealer_name_search)
@@ -4837,7 +4995,8 @@ class RpaWorker:
             )
             outcome = ProcessingOutcome(state="MANUAL_REVIEW_MISSING_FIELDS", summary=reason, vehicle=vehicle)
             self.store.record(raw_email, outcome, dry_run=self.config.dry_run)
-            self.monitor.finalize_message(raw_email.uid, target_folder=self.config.imap_manual_review_folder)
+            if finalize_email:
+                self.monitor.finalize_message(raw_email.uid, target_folder=self.config.imap_manual_review_folder)
             return outcome
 
         if not self.config.dry_run and self.store.is_vin_already_booked(vehicle.vin):
@@ -4917,7 +5076,8 @@ class RpaWorker:
                     payment=withhold_payment,
                 )
                 self.store.record(raw_email, outcome, dry_run=self.config.dry_run)
-                self.monitor.finalize_message(raw_email.uid, target_folder=self.config.imap_manual_review_folder)
+                if finalize_email:
+                    self.monitor.finalize_message(raw_email.uid, target_folder=self.config.imap_manual_review_folder)
                 return outcome
 
             # PPSR Status == CLEARED and WOVR Status == CLEAR -> Alter Payment Status
@@ -4946,7 +5106,8 @@ class RpaWorker:
                     payment=payment_status,
                 )
                 self.store.record(raw_email, outcome, dry_run=self.config.dry_run)
-                self.monitor.finalize_message(raw_email.uid, target_folder=self.config.imap_manual_review_folder)
+                if finalize_email:
+                    self.monitor.finalize_message(raw_email.uid, target_folder=self.config.imap_manual_review_folder)
                 return outcome
 
             summary = (
@@ -4963,7 +5124,8 @@ class RpaWorker:
                 payment=payment_status,
             )
             self.store.record(raw_email, outcome, dry_run=self.config.dry_run)
-            self.monitor.finalize_message(raw_email.uid, target_folder=self.config.imap_processed_folder)
+            if finalize_email:
+                self.monitor.finalize_message(raw_email.uid, target_folder=self.config.imap_processed_folder)
             return outcome
 
         except DuplicateVehicleError as exc:
@@ -4998,7 +5160,8 @@ class RpaWorker:
                 else None,
             )
             self.store.record(raw_email, outcome, dry_run=self.config.dry_run)
-            self.monitor.finalize_message(raw_email.uid, target_folder=self.config.imap_manual_review_folder)
+            if finalize_email:
+                self.monitor.finalize_message(raw_email.uid, target_folder=self.config.imap_manual_review_folder)
             return outcome
 
         except DealerNotFoundError as exc:

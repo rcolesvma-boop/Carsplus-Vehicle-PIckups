@@ -40,5 +40,17 @@
   "MD17890": {
     "account_key": "MANHEIMFOWLES",
     "account_type": "DEALER"
+  },
+  "Max Orman Toyota": {
+    "account_key": "1949",
+    "account_type": "DEALER"
+  },
+  "Max Orman Holdings Pty Ltd": {
+    "account_key": "1949",
+    "account_type": "DEALER"
+  },
+  "Max Orman (Holdings) Pty Ltd": {
+    "account_key": "1949",
+    "account_type": "DEALER"
   }
 }
