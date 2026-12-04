@@ -84,10 +84,10 @@ DEFAULT_UI_SELECTORS: Dict[str, Dict[str, Any]] = {
         "account_key": {"class_name": "AfxOleControl42", "rel_y": 56, "rel_x": 91},
         "purch_cons": {"class_name": "ComboBox", "rel_y": 79, "rel_x": 516},
         "account_search_btn": {"title_re": r".*Search.*", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*"},
-        "search_find_by": {"class_name_re": r".*Combo.*", "found_index": 0},
-        "search_text": {"class_name_re": r"^(?:ThunderRT6TextBox|AfxOleControl42)$", "found_index": 0},
-        "search_go_btn": {"title_re": r".*(?:&?Refresh|&?Find|&?Search|&?Go).*", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*", "found_index": 0},
-        "search_results_list": {"class_name_re": r".*(?:TG60\.ApexGridOleDB32\.20|ApexGrid|Grid|ListView|ListBox).*", "found_index": 0},
+        "search_find_by": {"class_name": "ComboBox", "rel_y": 62, "rel_x": 227},
+        "search_text": {"class_name": "ThunderRT6TextBox", "control_id": 2},
+        "search_go_btn": {"class_name": "ThunderRT6CommandButton", "title_re": r".*(?:&?Refresh|&?Find|&?Search|&?Go).*", "control_id": 1},
+        "search_results_list": {"class_name": "TG60.ApexGridOleDB32.20", "control_id": 1},
         "tab_control": {"class_name": "SSTabCtlWndClass", "rel_y": 103, "rel_x": 9},
         "vehicle_grid": {"class_name": "TG60.ApexGridOleDB32.20", "found_index": 0},
         "mta_no_field": {"title_re": r".*(?:MTA\s*No|Stock\s*No).*", "class_name_re": r".*(?:Edit|ThunderRT6TextBox|AfxOleControl42|Static).*"},
@@ -516,11 +516,18 @@ class VehicleIntake:
     invoice_total: str = ""
     extraction_source: str = "regex"
     has_tax_invoice: bool = False
+    workflow_route: str = "INVOICE_WITH_VIN"  # "INVOICE_WITH_VIN" (Route A) or "PICKUP_ONLY" (Route B)
 
     def missing_mandatory_fields(self, allow_dealer_name_search: bool = True) -> List[str]:
         missing: List[str] = []
-        if not is_valid_vin(self.vin):
-            missing.append("VIN (valid 17-character alphanumeric)")
+        if self.workflow_route == "PICKUP_ONLY":
+            if not self.rego:
+                missing.append("Rego")
+            if not self.make:
+                missing.append("Make")
+        else:
+            if not is_valid_vin(self.vin):
+                missing.append("VIN (valid 17-character alphanumeric)")
         if not self.account_key:
             if allow_dealer_name_search:
                 if not self.vendor_name:
@@ -531,6 +538,7 @@ class VehicleIntake:
 
     def to_log_dict(self) -> Dict[str, str]:
         return {
+            "workflow_route": self.workflow_route,
             "vendor_name": self.vendor_name,
             "account_key": self.account_key,
             "account_type": self.account_type,
@@ -1634,6 +1642,98 @@ KNOWN_MAKES = (
     "Chery",
 )
 
+KNOWN_COLOURS = (
+    "Glacier White",
+    "Pearl White",
+    "Crystal White",
+    "Metallic Silver",
+    "Metallic Black",
+    "Metallic Blue",
+    "Metallic Grey",
+    "Dark Grey",
+    "Dark Blue",
+    "Light Blue",
+    "White",
+    "Silver",
+    "Black",
+    "Grey",
+    "Gray",
+    "Blue",
+    "Red",
+    "Green",
+    "Gold",
+    "Yellow",
+    "Orange",
+    "Brown",
+    "Bronze",
+    "Beige",
+    "Maroon",
+    "Burgundy",
+    "Purple",
+    "Charcoal",
+    "Graphite",
+    "Gunmetal",
+    "Champagne",
+    "Cream",
+    "Tan",
+    "Turquoise",
+    "Teal",
+    "Pink",
+)
+
+_NON_REGO_ALNUM_TOKENS = {
+    "4X4",
+    "4X2",
+    "4WD",
+    "2WD",
+    "AWD",
+    "FWD",
+    "RWD",
+    "RAV4",
+    "BT50",
+    "CX30",
+    "CX60",
+    "CX90",
+    "SP25",
+    "GXL",
+    "SR5",
+    "XLT",
+    "XLS",
+    "LTZ",
+    "SV6",
+    "GLX",
+    "D4D",
+    "V6",
+    "V8",
+    "T60",
+    "CX5",
+    "CX3",
+    "CX8",
+    "CX9",
+    "CRV",
+    "HRV",
+    "MY10",
+    "MY11",
+    "MY12",
+    "MY13",
+    "MY14",
+    "MY15",
+    "MY16",
+    "MY17",
+    "MY18",
+    "MY19",
+    "MY20",
+    "MY21",
+    "MY22",
+    "MY23",
+    "MY24",
+    "MY25",
+    "MY26",
+    "MAZDA2",
+    "MAZDA3",
+    "MAZDA6",
+}
+
 
 def is_valid_vin(vin: str) -> bool:
     if not vin:
@@ -1686,6 +1786,217 @@ class VehicleEmailParser:
     def __init__(self, config: WorkerConfig) -> None:
         self.config = config
 
+    def _has_invoice_or_attachment_signal(self, raw_email: RawEmail) -> bool:
+        body = raw_email.body_text or ""
+        if re.search(r"(?:---\s*PDF\s*ATTACHMENT:|---\s*ATTACHMENT\s*---|\[PDF:)", body, re.IGNORECASE):
+            return True
+        combined = f"{raw_email.subject}\n{body}"
+        if re.search(
+            r"(?i)\b(?:tax\s+invoice|wholesale\s+invoice|balance\s+(?:payable|owing)|invoice\s*(?:no|number|#)\s*[:\-]?\s*[A-Z0-9])",
+            combined,
+        ):
+            return True
+        return False
+
+    def _parse_pickup_only_line(self, line: str, inherited_vendor: str = "") -> Optional[VehicleIntake]:
+        """Parse a plain-text Route B pickup-only booking line without a VIN/invoice.
+
+        Example:
+            "Tony leahy ford EDA433 ford ranger ute white $10000"
+            "EDA433 2021 ford ranger dual cab white $10,000"
+        """
+        raw_line = re.sub(r"[\t|;•]+|(?<!\d),(?!\d)", " ", (line or "").strip())
+        raw_line = re.sub(r"\s+", " ", raw_line).strip()
+        if not raw_line or len(raw_line) < 10:
+            return None
+
+        # Skip email header / signature / greeting lines
+        if re.match(
+            r"(?i)^(?:from|to|cc|sent|date|subject|hi|hello|dear|thanks|thank\s+you|regards|cheers|kind\s+regards|best\s+regards)\b",
+            raw_line,
+        ):
+            return None
+
+        # Locate an Australian Rego token (4-7 char mixed alpha+digit excluding model/trim codes)
+        rego_match = None
+        for m in re.finditer(r"(?<![A-Za-z0-9$])([A-Za-z0-9]{4,7})(?![A-Za-z0-9])", raw_line):
+            tok = m.group(1).upper()
+            if tok in _NON_REGO_ALNUM_TOKENS:
+                continue
+            if not (any(ch.isalpha() for ch in tok) and any(ch.isdigit() for ch in tok)):
+                continue
+            if re.fullmatch(r"(?:19|20)\d{2}[A-Z]?", tok):
+                continue
+            if re.fullmatch(r"U\d{4,6}", tok):
+                continue
+            right_check = raw_line[m.end() :]
+            if any(re.search(rf"(?i)(?<![A-Za-z0-9]){re.escape(mk)}(?![A-Za-z0-9])", right_check) for mk in KNOWN_MAKES):
+                rego_match = m
+                break
+
+        if rego_match is None:
+            return None
+
+        rego = rego_match.group(1).upper()
+        left_part = raw_line[: rego_match.start()].strip(" -:,.")
+        right_part = raw_line[rego_match.end() :].strip(" -:,.")
+
+        left_part = re.sub(r"(?i)^(?:dealer|vendor|account(?:\s*name)?|supplier)\s*[:\-]\s*", "", left_part).strip()
+        year = ""
+        ym_left = re.search(r"\b(19[89]\d|20[0-3]\d)\s*$", left_part)
+        if ym_left:
+            year = ym_left.group(1)
+            left_part = left_part[: ym_left.start()].strip(" -:,.")
+
+        vendor_name = left_part.upper() if left_part else inherited_vendor.upper()
+
+        # Extract Price ($10000, $10,000.00, or trailing bare >= 500 number not a 4-digit year)
+        price = ""
+        pm = re.search(r"\$\s*([\d,]+(?:\.\d{1,2})?)", right_part)
+        if pm:
+            price = normalize_price(pm.group(1))
+            right_part = (right_part[: pm.start()] + " " + right_part[pm.end() :]).strip()
+        else:
+            pm_bare = re.search(r"(?:^|\s)([\d,]{3,8}(?:\.\d{1,2})?)\s*$", right_part)
+            if pm_bare:
+                num_str = pm_bare.group(1).replace(",", "")
+                try:
+                    num_val = float(num_str)
+                    if num_val >= 500 and not (1980 <= num_val <= 2035 and "." not in num_str and len(num_str) == 4):
+                        price = normalize_price(num_str)
+                        right_part = right_part[: pm_bare.start()].strip()
+                except ValueError:
+                    pass
+
+        if not year:
+            ym = re.search(r"\b(19[89]\d|20[0-3]\d)\b", right_part)
+            if ym:
+                year = ym.group(1)
+                right_part = (right_part[: ym.start()] + " " + right_part[ym.end() :]).strip()
+
+        make = ""
+        after_make = right_part
+        for mk in sorted(KNOWN_MAKES, key=len, reverse=True):
+            mk_m = re.search(rf"(?i)(?<![A-Za-z0-9]){re.escape(mk)}(?![A-Za-z0-9])", right_part)
+            if mk_m:
+                make = mk.upper()
+                before_mk = right_part[: mk_m.start()].strip()
+                after_make = right_part[mk_m.end() :].strip()
+                if not vendor_name and before_mk:
+                    vendor_name = before_mk.upper()
+                break
+
+        if not make:
+            return None
+
+        style = ""
+        rem = after_make
+        for st in sorted(KNOWN_STYLES, key=len, reverse=True):
+            st_m = re.search(rf"(?i)(?<![A-Za-z0-9]){re.escape(st)}(?![A-Za-z0-9])", rem)
+            if st_m:
+                style = st.upper()
+                rem = (rem[: st_m.start()] + " " + rem[st_m.end() :]).strip()
+                break
+
+        colour = ""
+        for col in sorted(KNOWN_COLOURS, key=len, reverse=True):
+            col_m = re.search(rf"(?i)(?<![A-Za-z0-9]){re.escape(col)}(?![A-Za-z0-9])", rem)
+            if col_m:
+                colour = col.upper()
+                rem = (rem[: col_m.start()] + " " + rem[col_m.end() :]).strip()
+                break
+
+        model = re.sub(r"\s+", " ", rem).strip(" -:,.").upper()
+        if not (model or style or colour or price):
+            return None
+
+        return VehicleIntake(
+            vendor_name=vendor_name,
+            rego=rego,
+            year=year,
+            make=make,
+            model=model,
+            style=style,
+            colour=colour,
+            price=price,
+            extraction_source="pickup_only_plaintext",
+            has_tax_invoice=False,
+            workflow_route="PICKUP_ONLY",
+        )
+
+    def _extract_pickup_only_vehicles(self, raw_email: RawEmail) -> List[VehicleIntake]:
+        """Extract one or more Route B (PICKUP_ONLY) vehicles from plain-text pre-booking emails without VIN/invoice."""
+        cleaned_body = self._strip_noise_urls(raw_email.body_text or "")
+        subject = (raw_email.subject or "").strip()
+        combined = f"{subject}\n{cleaned_body}"
+
+        # Emails with a valid VIN or Tax Invoice / PDF attachment always stay on Route A
+        if self._extract_vin(combined) or self._has_invoice_or_attachment_signal(raw_email):
+            return []
+
+        subj_clean = re.sub(r"(?i)^(?:(?:re|fw|fwd)\s*:\s*)+", "", subject).strip()
+        subj_vendor = ""
+        if (
+            subj_clean
+            and len(subj_clean) <= 60
+            and not re.fullmatch(r"(?i)(?:pickup|pickups|booking|vehicle\s*pickup|cars|vehicles|test|hi|hello)", subj_clean)
+            and not self._is_internal_or_buyer_name(subj_clean)
+        ):
+            subj_vendor = subj_clean
+
+        results: List[VehicleIntake] = []
+        current_vendor = subj_vendor
+        for raw_ln in cleaned_body.splitlines():
+            ln = raw_ln.strip()
+            if not ln:
+                continue
+            parsed_line = self._parse_pickup_only_line(ln, inherited_vendor=current_vendor)
+            if parsed_line is not None:
+                if parsed_line.vendor_name:
+                    current_vendor = parsed_line.vendor_name
+                self._resolve_vendor_map(parsed_line, full_text=parsed_line.vendor_name or combined)
+                results.append(parsed_line)
+                continue
+
+            if (
+                len(ln) <= 60
+                and not re.search(r"[@$]|https?:", ln)
+                and not re.match(
+                    r"(?i)^(?:hi|hello|hey|dear|please|thanks|thank\s+you|regards|cheers|kind|best|sent\s+from|from:|to:|cc:|subject:|date:)\b",
+                    ln,
+                )
+                and not self._is_internal_or_buyer_name(ln)
+            ):
+                cand_v = re.sub(r"(?i)^(?:dealer|vendor|account(?:\s*name)?|supplier)\s*[:\-]\s*", "", ln).strip(" -:,.")
+                if len(cand_v) >= 3:
+                    current_vendor = cand_v
+
+        if results:
+            return results
+
+        if subj_clean:
+            subj_item = self._parse_pickup_only_line(subj_clean)
+            if subj_item is not None:
+                self._resolve_vendor_map(subj_item, full_text=subj_item.vendor_name or combined)
+                return [subj_item]
+
+        # Key-value plain-text email without VIN or Tax Invoice (e.g. Dealer: / Rego: / Make: / Price:)
+        kv_item = self._extract_regex(raw_email)
+        self._resolve_vendor_map(kv_item, full_text=combined)
+        if (
+            not kv_item.vin
+            and not kv_item.has_tax_invoice
+            and kv_item.rego
+            and kv_item.make
+            and (kv_item.account_key or kv_item.vendor_name)
+            and (kv_item.model or kv_item.price or kv_item.style or kv_item.colour)
+        ):
+            kv_item.workflow_route = "PICKUP_ONLY"
+            kv_item.extraction_source = "pickup_only_kv"
+            return [kv_item]
+
+        return []
+
     def is_vehicle_email(self, raw_email: RawEmail) -> bool:
         for pat in NON_VEHICLE_SUBJECT_PATTERNS:
             if pat.search(raw_email.subject or ""):
@@ -1694,11 +2005,15 @@ class VehicleEmailParser:
         combined = f"{raw_email.subject}\n{raw_email.body_text}"
         lower = combined.lower()
 
-        # Strong signal: valid 17-char VIN present
+        # Route A strong signal: valid 17-char VIN present
         if self._extract_vin(combined):
             return True
 
-        # Secondary signal: >= 3 distinct vehicle intake keywords (so missing-VIN vehicle
+        # Route B signal: plain-text pickup-only pre-booking (e.g. "Tony leahy ford EDA433 ford ranger ute white $10000")
+        if self._extract_pickup_only_vehicles(raw_email):
+            return True
+
+        # Secondary signal: >= 3 distinct vehicle intake keywords (so missing-VIN invoice
         # emails are still caught and flagged for manual review instead of silently ignored!)
         keyword_hits = sum(1 for kw in VEHICLE_KEYWORDS if re.search(rf"\b{re.escape(kw)}\b", lower))
         if keyword_hits >= 3:
@@ -1728,12 +2043,10 @@ class VehicleEmailParser:
         return regex_result
 
     def extract_all(self, raw_email: RawEmail) -> List[VehicleIntake]:
-        """Extract one or more VehicleIntake records from an email/invoice.
+        """Extract one or more VehicleIntake records from an email/invoice (Route A or Route B).
 
-        For single-vehicle emails, returns [self.extract(raw_email)] unchanged.
-        For multi-vehicle wholesale tax invoices (e.g. Max Orman Toyota WI12000062
-        listing 4 vehicles on one PDF), splits the invoice into per-vehicle chunks
-        so each vehicle keeps its own Rego, Year, Make, Model, VIN, and individual Sale Price.
+        - Route A (INVOICE_WITH_VIN): Emails with a Tax Invoice / PDF attachment or VIN(s).
+        - Route B (PICKUP_ONLY): Plain-text pre-booking emails without VIN/invoice.
         """
         cleaned_body = self._strip_noise_urls(raw_email.body_text or "")
         lines = cleaned_body.splitlines()
@@ -1741,14 +2054,19 @@ class VehicleEmailParser:
         vin_locations: List[Tuple[int, str]] = []
         seen_vins: set[str] = set()
         for idx, line in enumerate(lines):
-            # Look for explicit VIN labels first, then standalone 17-char ISO 3779 tokens
             for m in re.finditer(r"(?<![A-Z0-9])([A-HJ-NPR-Z0-9]{17})(?![A-Z0-9])", line.upper()):
                 cand = m.group(1)
                 if is_valid_vin(cand) and cand not in seen_vins:
                     seen_vins.add(cand)
                     vin_locations.append((idx, cand))
 
-        if len(vin_locations) <= 1:
+        if not vin_locations:
+            pickup_only = self._extract_pickup_only_vehicles(raw_email)
+            if pickup_only:
+                return pickup_only
+            return [self.extract(raw_email)]
+
+        if len(vin_locations) == 1:
             return [self.extract(raw_email)]
 
         # Extract invoice-level vendor / account / tax-invoice metadata once
@@ -3095,13 +3413,14 @@ class CarsPlusDriver:
             results: List[BookingResult] = []
             running_total = 0.0
             for idx, v in enumerate(vehicles, start=1):
-                fake_mta = f"DRY-MTA-{v.vin[-6:]}"
+                suffix = v.vin[-6:] if v.vin else (v.rego or f"ROW{idx}")
+                fake_mta = f"DRY-MTA-{suffix}"
                 try:
                     running_total += float((v.price or "0").replace(",", "").replace("$", ""))
                 except ValueError:
                     pass
                 LOGGER.info(
-                    "[DRY-RUN][Step 1] Vehicle Details row %d -> Rego=%s | Year=%s | Make=%s | Model=%s | Style=%s | Colour=%s | Price=%s | VIN=%s | EngineNo=%s",
+                    "[DRY-RUN][Step 1] Vehicle Details row %d -> Rego=%s | Year=%s | Make=%s | Model=%s | Style=%s | Colour=%s | Price=%s | VIN=%s",
                     idx,
                     v.rego,
                     v.year,
@@ -3110,8 +3429,7 @@ class CarsPlusDriver:
                     v.style,
                     v.colour,
                     v.price,
-                    v.vin,
-                    v.engine_no,
+                    v.vin or "<pickup-only>",
                 )
                 results.append(BookingResult(mta_no=fake_mta, account_key=acct, raw_confirmation="DRY-RUN"))
             LOGGER.info(
@@ -3558,10 +3876,13 @@ class CarsPlusDriver:
             LOGGER.info("Vehicle Details horizontal scroll position after full-left scroll: %s", end_pos)
 
         grid_cols = list(self.config.pickup_grid_columns)
-        # Stop after VIN (Column 11): NEVER enter Engine Numbers in CarsPlus EVER,
-        # and Detail/State/RegExpiry/FixedPrice are optional/defaulted — stopping right after
-        # VIN + TAB keeps the grid barely scrolled (1-2 cols) so scrolling back to Rego is instant.
-        if "VIN" in grid_cols:
+        # Route B (PICKUP_ONLY, no VIN): stop right after Price (Rego..Price) so the grid never
+        # even scrolls horizontally! Route A (INVOICE_WITH_VIN): stop right after VIN (Column 11)
+        # and NEVER enter Engine Numbers in CarsPlus EVER.
+        all_without_vin = all(not (v.vin or "").strip() for v in vehicles)
+        if all_without_vin and "Price" in grid_cols:
+            row_cols = grid_cols[: grid_cols.index("Price") + 1]
+        elif "VIN" in grid_cols:
             row_cols = grid_cols[: grid_cols.index("VIN") + 1]
         else:
             row_cols = [c for c in grid_cols if c != "EngineNo"]
@@ -3893,61 +4214,140 @@ class CarsPlusDriver:
     def _search_dealer_by_name(self, pickups_win: Any, vendor_name: str) -> str:
         if not vendor_name:
             raise DealerNotFoundError("Cannot search CarsPlus dealer: vendor_name is empty.")
-        LOGGER.info("Account Key not provided; searching CarsPlus Search -> Find By: Dealers by Name for '%s'", vendor_name)
+        LOGGER.info("Account Key not provided; searching CarsPlus Search by Account Name for '%s'", vendor_name)
+        from pywinauto import keyboard as pwa_keyboard  # type: ignore[import-not-found]
+        from pywinauto import mouse as pwa_mouse  # type: ignore[import-not-found]
+
         acct_ctrl = self._find_control(pickups_win, "account_key")
-        try:
-            acct_ctrl.click_input()
-        except Exception:
-            acct_ctrl.set_focus()
+        a_wrap = acct_ctrl.wrapper_object() if hasattr(acct_ctrl, "wrapper_object") else acct_ctrl
+        arect = a_wrap.rectangle()
+        pwa_mouse.click(button="left", coords=(arect.left + 8, (arect.top + arect.bottom) // 2))
         self._pause(0.3)
-        pickups_win.type_keys("{F2}")
-        self._pause()
+        pwa_keyboard.send_keys("{F2}", pause=0.05)
+        self._pause(0.8)
 
         search_win = self._wait_window("search_window")
-        self._set_combo(search_win, "search_find_by", "Dealers by Name")
+
+        # Ensure 'By Account Name' / 'Dealers by Name' is selected in the Search Find By dropdown
+        try:
+            import ctypes
+
+            find_by_ctrl = self._find_control(search_win, "search_find_by", timeout=4.0)
+            fb_wrap = find_by_ctrl.wrapper_object() if hasattr(find_by_ctrl, "wrapper_object") else find_by_ctrl
+            user32 = ctypes.windll.user32
+            CB_GETCOUNT = 0x0146
+            CB_GETLBTEXTLEN = 0x0149
+            CB_GETLBTEXT = 0x0148
+            cnt = int(user32.SendMessageW(fb_wrap.handle, CB_GETCOUNT, 0, 0))
+            cb_items: List[str] = []
+            for i in range(max(0, min(cnt, 50))):
+                n = int(user32.SendMessageW(fb_wrap.handle, CB_GETLBTEXTLEN, i, 0))
+                if n > 0:
+                    buf = ctypes.create_unicode_buffer(n + 2)
+                    user32.SendMessageW(fb_wrap.handle, CB_GETLBTEXT, i, buf)
+                    cb_items.append(buf.value.strip())
+            LOGGER.info("CarsPlus Search Find By options: %s", cb_items)
+            chosen_mode = None
+            for pref in ("by account name", "dealers by name", "account name", "by name"):
+                for it in cb_items:
+                    if pref in it.lower():
+                        chosen_mode = it
+                        break
+                if chosen_mode:
+                    break
+            if chosen_mode:
+                self._set_combo(search_win, "search_find_by", chosen_mode)
+                LOGGER.info("Selected CarsPlus Search mode: %r", chosen_mode)
+            else:
+                self._set_combo(search_win, "search_find_by", "Dealers by Name")
+        except Exception as exc:
+            LOGGER.debug("Search Find By dynamic inspect fallback (%s); selecting 'Dealers by Name'.", exc)
+            self._set_combo(search_win, "search_find_by", "Dealers by Name")
+
         self._set_edit(search_win, "search_text", vendor_name, press_tab=False, press_enter=False)
 
         try:
             self._find_control(search_win, "search_go_btn", timeout=4.0).click_input()
             LOGGER.info("Clicked Refresh on CarsPlus Search window.")
         except Exception as exc:
-            LOGGER.warning("Refresh/Find button not found on Search window (%s); sending F5/Enter fallback.", exc)
+            LOGGER.warning("Refresh/Find button not found on Search window (%s); sending F5 fallback.", exc)
             search_win.type_keys("{F5}")
         self._pause(1.8)
 
-        # Select first result row in ApexGrid / list and confirm
+        # Select Row 1 in Search results ApexGrid (header ~31px, Row 1 dead center = +38px) and confirm
         try:
             results_ctrl = self._find_control(search_win, "search_results_list", timeout=4.0)
             r_wrapper = results_ctrl.wrapper_object() if hasattr(results_ctrl, "wrapper_object") else results_ctrl
-            r_wrapper.click_input(coords=(60, 36))
-            self._pause(0.4)
-            r_wrapper.double_click_input(coords=(60, 36))
+            rrect = r_wrapper.rectangle()
+            row1_x = rrect.left + 80
+            row1_y = rrect.top + 38
+            pwa_mouse.click(button="left", coords=(row1_x, row1_y))
+            self._pause(0.35)
+            pwa_mouse.double_click(button="left", coords=(row1_x, row1_y))
+            self._pause(0.6)
+            if search_win.exists(timeout=0.5):
+                pwa_keyboard.send_keys("{ENTER}", pause=0.05)
         except Exception:
             pass
         self._pause(0.8)
+
+        # If CarsPlus popped "Create New Account" (Yes/No), ALWAYS click No (cid=7) and abort cleanly!
         try:
-            if search_win.exists(timeout=1.0):
-                self._find_control(search_win, "ok_btn", timeout=3.0).click_input()
+            import ctypes
+            from ctypes import wintypes
+
+            user32 = ctypes.windll.user32
+            target_pid = wintypes.DWORD(0)
+            user32.GetWindowThreadProcessId(int(self._main_win.handle), ctypes.byref(target_pid))
+            WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+            def _dismiss_create_new_acct(hwnd: int, _lparam: int) -> bool:
+                if not user32.IsWindowVisible(hwnd):
+                    return True
+                pid = wintypes.DWORD(0)
+                user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                if pid.value != target_pid.value:
+                    return True
+                n = user32.GetWindowTextLengthW(hwnd)
+                if n <= 0:
+                    return True
+                buf = ctypes.create_unicode_buffer(n + 2)
+                user32.GetWindowTextW(hwnd, buf, n + 2)
+                if "create new account" in buf.value.lower():
+                    no_hwnd = user32.GetDlgItem(hwnd, 7)  # IDNO = 7
+                    if no_hwnd:
+                        rc = wintypes.RECT()
+                        if user32.GetWindowRect(no_hwnd, ctypes.byref(rc)):
+                            pwa_mouse.click(button="left", coords=((rc.left + rc.right) // 2, (rc.top + rc.bottom) // 2))
+                            self._pause(0.4)
+                return True
+
+            user32.EnumWindows(WNDENUMPROC(_dismiss_create_new_acct), 0)
         except Exception:
             pass
-        self._pause()
+
+        if search_win.exists(timeout=0.5):
+            try:
+                search_win.close()
+                self._pause(0.4)
+            except Exception:
+                try:
+                    pwa_keyboard.send_keys("{ESC}", pause=0.05)
+                    self._pause(0.4)
+                except Exception:
+                    pass
 
         account_key = self._read_control_text(pickups_win, "account_key")
         if not account_key:
-            # Close Search if it remained open because no dealer matched
-            try:
-                if search_win.exists(timeout=0.5):
-                    self._find_control(search_win, "cancel_btn", timeout=2.0).click_input()
-            except Exception:
-                pass
-            raise DealerNotFoundError(f"CarsPlus dealer search completed for '{vendor_name}' but Account Key remained empty.")
+            raise DealerNotFoundError(
+                f"CarsPlus Account Name search completed for '{vendor_name}' but Account Key remained empty."
+            )
         try:
-            from pywinauto import keyboard as pwa_keyboard  # type: ignore[import-not-found]
-
             pwa_keyboard.send_keys("{TAB}")
-            self._pause(0.3)
+            self._pause(0.5)
         except Exception:
             pass
+        self._dismiss_info_popup_if_present("pickup_account_search")
         LOGGER.info("Matched dealer '%s' -> CarsPlus Account Key '%s'", vendor_name, account_key)
         return account_key
 
@@ -5386,10 +5786,137 @@ class RpaWorker:
             return outcome
 
         vehicles = self.parser.extract_all(raw_email)
+        if vehicles and all(v.workflow_route == "PICKUP_ONLY" for v in vehicles):
+            return self._process_pickup_only(raw_email, vehicles)
+
         if len(vehicles) == 1:
             return self._process_single_vehicle(raw_email, vehicles[0], finalize_email=True)
 
         return self._process_multi_vehicle_invoice(raw_email, vehicles)
+
+    def _process_pickup_only(
+        self,
+        raw_email: RawEmail,
+        vehicles: List[VehicleIntake],
+    ) -> ProcessingOutcome:
+        """Route B (PICKUP_ONLY): Book 1..N plain-text vehicles into CarsPlus Pickups and STOP immediately.
+
+        Does NOT open PPSR - WOVR and does NOT open Alter Payment Status (no VIN or invoice yet).
+        Logs the booking as 'Booked in Pickups — Awaiting Invoice/VIN'.
+        """
+        LOGGER.info(
+            "Route B (PICKUP_ONLY) detected (%d vehicle(s)) in Subject=%r — "
+            "Step 1 Pickups pre-booking only; PPSR - WOVR and Alter Payment Status will NOT run.",
+            len(vehicles),
+            raw_email.subject,
+        )
+
+        for idx, v in enumerate(vehicles, start=1):
+            LOGGER.info("Route B vehicle %d/%d: %s", idx, len(vehicles), json.dumps(v.to_log_dict()))
+            missing = v.missing_mandatory_fields(allow_dealer_name_search=self.config.allow_dealer_name_search)
+            if missing:
+                reason = f"Pickup-only booking vehicle #{idx} missing mandatory fields: {', '.join(missing)}"
+                LOGGER.warning("Flagging Route B email for MANUAL REVIEW: %s", reason)
+                self.alerter.send_alert(
+                    subject=f"Manual Review Required - Pickup Pre-Booking ({raw_email.subject[:60]})",
+                    body=f"{reason}\n\nExtracted Vehicle #{idx}:\n{json.dumps(v.to_log_dict(), indent=2)}\n",
+                )
+                outcome = ProcessingOutcome(state="MANUAL_REVIEW_MISSING_FIELDS", summary=reason, vehicle=v)
+                self.store.record(raw_email, outcome, dry_run=self.config.dry_run)
+                self.monitor.finalize_message(raw_email.uid, target_folder=self.config.imap_manual_review_folder)
+                return outcome
+
+        try:
+            # Step 1 ONLY — Open Pickups, look up Account Name (or use mapped key), enter consecutive grid rows, save & confirm
+            bookings = self.carsplus.book_pickup_batch(vehicles)
+
+            # Step 2 — STOP CONDITION: Never open PPSR - WOVR or Alter Payment Status
+            booked_parts = [
+                f"{v.rego or '?'} ({v.make} {v.model}, ${v.price or '0.00'}) -> MTA={b.mta_no or '?'}"
+                for v, b in zip(vehicles, bookings)
+            ]
+            acct_label = bookings[0].account_key if bookings else (vehicles[0].account_key or vehicles[0].vendor_name)
+            summary = (
+                f"Booked in Pickups — Awaiting Invoice/VIN | Account={acct_label} | "
+                f"{len(vehicles)} vehicle(s): " + "; ".join(booked_parts)
+            )
+            LOGGER.info(summary)
+
+            for v, b in zip(vehicles, bookings):
+                if len(vehicles) > 1:
+                    sub_email = RawEmail(
+                        uid=raw_email.uid,
+                        message_id=f"{raw_email.message_id}#rego={v.rego}",
+                        sender=raw_email.sender,
+                        subject=raw_email.subject,
+                        date=raw_email.date,
+                        body_text=raw_email.body_text,
+                    )
+                    sub_outcome = ProcessingOutcome(
+                        state="BOOKED_PICKUP_ONLY",
+                        summary=f"Booked in Pickups — Awaiting Invoice/VIN (Rego={v.rego}, MTA={b.mta_no}, Account={b.account_key})",
+                        vehicle=v,
+                        booking=b,
+                    )
+                    self.store.record(sub_email, sub_outcome, dry_run=self.config.dry_run)
+
+            outcome = ProcessingOutcome(
+                state="BOOKED_PICKUP_ONLY",
+                summary=summary,
+                vehicle=vehicles[-1],
+                booking=bookings[-1] if bookings else None,
+            )
+            self.store.record(raw_email, outcome, dry_run=self.config.dry_run)
+            self.monitor.finalize_message(raw_email.uid, target_folder=self.config.imap_processed_folder)
+            return outcome
+
+        except DuplicateVehicleError as exc:
+            LOGGER.warning(
+                "Stopped Route B pickup pre-booking: vehicle already exists in CarsPlus (MTA=%s, Status=%s).",
+                exc.existing_mta or "<unknown>",
+                exc.existing_status or "<unknown>",
+            )
+            self.alerter.send_alert(
+                subject=f"Duplicate Vehicle Stopped - Pickup Pre-Booking ({vehicles[0].rego or raw_email.subject[:40]})",
+                body=(
+                    f"Route B pickup pre-booking was STOPPED because CarsPlus reported the vehicle already exists.\n\n"
+                    f"Detail: {exc}\n"
+                    f"Existing MTA No: {exc.existing_mta or 'unknown'}\n"
+                    f"Existing Status: {exc.existing_status or 'unknown'}\n"
+                ),
+            )
+            outcome = ProcessingOutcome(
+                state="SKIPPED_ALREADY_IN_CARSPLUS",
+                summary=str(exc),
+                vehicle=vehicles[0],
+                booking=BookingResult(mta_no=exc.existing_mta, account_key=vehicles[0].account_key, raw_confirmation=str(exc))
+                if exc.existing_mta
+                else None,
+            )
+            self.store.record(raw_email, outcome, dry_run=self.config.dry_run)
+            self.monitor.finalize_message(raw_email.uid, target_folder=self.config.imap_manual_review_folder)
+            return outcome
+
+        except DealerNotFoundError as exc:
+            LOGGER.warning("Route B Account Name not found in CarsPlus for '%s': %s", vehicles[0].vendor_name, exc)
+            self.alerter.send_alert(
+                subject=f"Manual Review Required - Account Not Found ({vehicles[0].vendor_name or raw_email.subject[:40]})",
+                body=f"Could not find supplier Account Name '{vehicles[0].vendor_name}' in CarsPlus Search:\n\n{exc}\n",
+            )
+            outcome = ProcessingOutcome(state="MANUAL_REVIEW_DEALER_NOT_FOUND", summary=str(exc), vehicle=vehicles[0])
+            self.store.record(raw_email, outcome, dry_run=self.config.dry_run)
+            self.monitor.finalize_message(raw_email.uid, target_folder=self.config.imap_manual_review_folder)
+            return outcome
+
+        except Exception as exc:
+            LOGGER.exception("RPA error while processing Route B pickup pre-booking: %s", exc)
+            self.alerter.send_alert(
+                subject=f"RPA Error Processing Pickup Pre-Booking ({raw_email.subject[:60]})",
+                body=f"An error occurred during Route B Pickups pre-booking:\n\n{exc}\n",
+            )
+            outcome = ProcessingOutcome(state="ERROR", summary=str(exc), vehicle=vehicles[0])
+            self.store.record(raw_email, outcome, dry_run=self.config.dry_run)
+            return outcome
 
     def _process_multi_vehicle_invoice(
         self,

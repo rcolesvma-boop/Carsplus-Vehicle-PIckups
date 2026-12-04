@@ -273,14 +273,16 @@ def test_flags_missing_vin_for_manual_review(tmp_path: Path) -> None:
     )
 
     raw = make_raw_email(
-        subject="Vehicle Pickup Request",
+        subject="Tax Invoice - Vehicle Purchase",
         body=(
+            "--- PDF ATTACHMENT: Tax_Invoice_Missing_VIN.pdf ---\n"
+            "TAX INVOICE\n"
             "Dealer: Valley Motor Group\n"
             "Rego: XYZ123\n"
             "Year: 2021\n"
             "Make: Ford\n"
             "Model: Ranger\n"
-            "Purchase Price: $39,000\n"
+            "Balance Payable: $39,000.00\n"
         ),
         message_id="<missing-vin@example.com>",
     )
@@ -288,6 +290,7 @@ def test_flags_missing_vin_for_manual_review(tmp_path: Path) -> None:
     assert outcome.state == "MANUAL_REVIEW_MISSING_FIELDS"
     assert alerter.send_alert.called
     carsplus.book_pickup.assert_not_called()
+    carsplus.book_pickup_batch.assert_not_called()
     ppsr.submit_and_verify_batch.assert_not_called()
 
 
@@ -1359,6 +1362,90 @@ def test_playwright_ppsr_portal_multi_vin_batch(tmp_path: Path) -> None:
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_route_b_pickup_only_single_line_parsing(tmp_path: Path) -> None:
+    cfg = make_test_config(tmp_path, dry_run=True)
+    parser = bw.VehicleEmailParser(cfg)
+    raw = make_raw_email(
+        subject="Pickup",
+        body="Tony leahy ford EDA433 ford ranger ute white $10000",
+        message_id="<route-b-single@example.com>",
+    )
+    assert parser.is_vehicle_email(raw) is True
+    vehicles = parser.extract_all(raw)
+    assert len(vehicles) == 1
+    v = vehicles[0]
+    assert v.workflow_route == "PICKUP_ONLY"
+    assert v.vendor_name == "TONY LEAHY FORD"
+    assert v.rego == "EDA433"
+    assert v.make == "FORD"
+    assert v.model == "RANGER"
+    assert v.style == "UTE"
+    assert v.colour == "WHITE"
+    assert v.price == "10000.00"
+    assert v.vin == ""
+    assert v.has_tax_invoice is False
+    assert v.missing_mandatory_fields(allow_dealer_name_search=True) == []
+
+
+def test_route_b_pickup_only_multi_vehicle_stops_after_pickups(tmp_path: Path) -> None:
+    cfg = make_test_config(tmp_path, dry_run=False)
+    monitor = MagicMock()
+    alerter = MagicMock()
+    carsplus = MagicMock()
+    ppsr_portal = MagicMock()
+
+    carsplus.book_pickup_batch.return_value = [
+        bw.BookingResult(mta_no="281900", account_key="TONYLEAHY"),
+        bw.BookingResult(mta_no="281901", account_key="TONYLEAHY"),
+    ]
+
+    worker = bw.RpaWorker(
+        config=cfg,
+        monitor=monitor,
+        alerter=alerter,
+        carsplus=carsplus,
+        ppsr_portal=ppsr_portal,
+    )
+    raw = make_raw_email(
+        subject="Pickups",
+        body=(
+            "Tony leahy ford\n"
+            "EDA433 ford ranger ute white $10000\n"
+            "XYZ789 2021 toyota hilux dual cab silver $25,000\n"
+        ),
+        message_id="<route-b-multi@example.com>",
+    )
+    outcome = worker.process_email(raw)
+
+    assert outcome.state == "BOOKED_PICKUP_ONLY"
+    assert "Booked in Pickups — Awaiting Invoice/VIN" in outcome.summary
+    assert carsplus.book_pickup_batch.call_count == 1
+    booked_list = carsplus.book_pickup_batch.call_args.args[0]
+    assert len(booked_list) == 2
+    assert booked_list[0].vendor_name == "TONY LEAHY FORD"
+    assert booked_list[0].rego == "EDA433"
+    assert booked_list[0].price == "10000.00"
+    assert booked_list[1].vendor_name == "TONY LEAHY FORD"
+    assert booked_list[1].rego == "XYZ789"
+    assert booked_list[1].year == "2021"
+    assert booked_list[1].make == "TOYOTA"
+    assert booked_list[1].model == "HILUX"
+    assert booked_list[1].style == "DUAL CAB"
+    assert booked_list[1].colour == "SILVER"
+    assert booked_list[1].price == "25000.00"
+
+    # Strict Route B stop condition: NEVER open PPSR - WOVR or Alter Payment Status
+    carsplus.create_ppsr_batch.assert_not_called()
+    carsplus.create_ppsr_batch_multi.assert_not_called()
+    ppsr_portal.submit_and_verify_batch.assert_not_called()
+    ppsr_portal.submit_and_verify_batch_multi.assert_not_called()
+    carsplus.sync_ppsr_reply.assert_not_called()
+    carsplus.alter_payment_status_to_ok.assert_not_called()
+    alerter.send_alert.assert_not_called()
+    monitor.finalize_message.assert_called_once_with(raw.uid, target_folder=cfg.imap_processed_folder)
+
 
 
 
