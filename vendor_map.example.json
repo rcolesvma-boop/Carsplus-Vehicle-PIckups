@@ -20,5 +20,25 @@
   "MD103430": {
     "account_key": "THORNTON35405",
     "account_type": "PRIVATE"
+  },
+  "Manheim": {
+    "account_key": "MANHEIMFOWLES",
+    "account_type": "DEALER"
+  },
+  "ManheimFowles": {
+    "account_key": "MANHEIMFOWLES",
+    "account_type": "DEALER"
+  },
+  "ManheimFowles Pty Ltd": {
+    "account_key": "MANHEIMFOWLES",
+    "account_type": "DEALER"
+  },
+  "Cox Automotive": {
+    "account_key": "MANHEIMFOWLES",
+    "account_type": "DEALER"
+  },
+  "MD17890": {
+    "account_key": "MANHEIMFOWLES",
+    "account_type": "DEALER"
   }
 }

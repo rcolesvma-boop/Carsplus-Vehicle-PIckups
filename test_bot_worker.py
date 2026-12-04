@@ -959,6 +959,48 @@ def test_live_workflow_stops_on_duplicate_vehicle_exists_warning(tmp_path: Path)
     monitor.finalize_message.assert_called_once_with(raw.uid, target_folder=cfg.imap_manual_review_folder)
 
 
+def test_manheim_purchase_confirmation_extraction(tmp_path: Path) -> None:
+    import json
+
+    cfg = make_test_config(tmp_path, dry_run=True)
+    raw_map = json.loads(Path("vendor_map.example.json").read_text(encoding="utf-8"))
+    cfg.apply_vendor_map(raw_map)
+    parser = bw.VehicleEmailParser(cfg)
+    raw = bw.RawEmail(
+        uid="603",
+        message_id="<manheim-7475228@example.com>",
+        sender="Manheim <noreply@manheim.com.au>",
+        subject="SUCCESSFUL PURCHASE CONFIRMATION - Manheim Stock No : 7475228",
+        date="Mon, 23 Nov 2026 11:52:06 +1100",
+        body_text=(
+            "SUCCESSFUL PURCHASE CONFIRMATION\n"
+            "Manheim Stock No : 7475228\n"
+            "as of 23.11.2026 11.52.06\n"
+            "Hi Valley Motor Auctions,\n"
+            "Congratulations! We're pleased to let you know that you were successful on the below item in today's Manheim auction.\n"
+            "Description:        SUBARU/FORESTER S5/2.5I-PREMIUM (AWD)/SF\n"
+            "Sales Text:\n"
+            "Rego :              SFM21B\n"
+            "VIN :               JF2SK9KL5MG066217\n"
+            "Auction No/Lot No:  SGC1183/0268\n"
+            "Stock number:       7475228\n"
+            "Amount Due :        $ 16,467.41\n"
+            "The Amount Due is inclusive of Fees and less any Deposits paid.\n"
+            "Your invoice is available in your Manheim (by Cox Automotive) Invoice Payment Portal.\n"
+        ),
+    )
+    v = parser.extract(raw)
+    assert v.account_key == "MANHEIMFOWLES"
+    assert v.account_type == "DEALER"
+    assert v.vin == "JF2SK9KL5MG066217"
+    assert v.rego == "SFM21B"
+    assert v.year == "2021"
+    assert v.make.upper() == "SUBARU"
+    assert bw._split_model_for_carsplus(v.model)[0].upper() == "FORESTER"
+    assert v.price == "16467.41"
+    assert v.has_tax_invoice is False
+
+
 
 
 

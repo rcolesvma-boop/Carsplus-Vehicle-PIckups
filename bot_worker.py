@@ -2009,7 +2009,7 @@ class VehicleEmailParser:
         price = ""
         inc_gst_patterns = [
             re.compile(r"BALANCE\s+(?:OWING|PAYABLE)(?:\s*\([^)]*\))?\s*[:\-]?\s*\$\s*([\d,]+(?:\.\d{1,2})?)", re.IGNORECASE),
-            re.compile(r"TOTAL\s+AMOUNT\s+DUE\s*[:\-]?\s*\$\s*([\d,]+(?:\.\d{1,2})?)", re.IGNORECASE),
+            re.compile(r"(?:TOTAL\s+)?AMOUNT\s+DUE\s*[:\-]?\s*\$\s*([\d,]+(?:\.\d{1,2})?)", re.IGNORECASE),
             re.compile(r"(?:VEHICLE\s+)?TOTAL\s+INCLUSIVE\s+OF\s+G\.?S\.?T\.?\s*[:\-]?\s*\$\s*([\d,]+(?:\.\d{1,2})?)", re.IGNORECASE),
             re.compile(r"TOTAL\s*\(?INC\.?\s*G\.?S\.?T\.?\)?\s*[:\-]?\s*\$\s*([\d,]+(?:\.\d{1,2})?)", re.IGNORECASE),
         ]
@@ -2135,6 +2135,20 @@ class VehicleEmailParser:
             ]
             if past_years:
                 year = str(min(past_years))
+
+        if not year and is_valid_vin(vin):
+            # ISO 3779 10th-character model-year fallback (skips '0' used by non-encoded AU/JDM VINs)
+            vin_year_map = {
+                "1": 2001, "2": 2002, "3": 2003, "4": 2004, "5": 2005,
+                "6": 2006, "7": 2007, "8": 2008, "9": 2009,
+                "A": 2010, "B": 2011, "C": 2012, "D": 2013, "E": 2014,
+                "F": 2015, "G": 2016, "H": 2017, "J": 2018, "K": 2019,
+                "L": 2020, "M": 2021, "N": 2022, "P": 2023, "R": 2024,
+                "S": 2025, "T": 2026, "V": 2027, "W": 2028, "X": 2029,
+            }
+            yr_decoded = vin_year_map.get(vin[9].upper())
+            if yr_decoded and yr_decoded <= current_max_year:
+                year = str(yr_decoded)
 
         if not style:
             for known_style in KNOWN_STYLES:
@@ -2440,9 +2454,9 @@ def _split_model_for_carsplus(model: str) -> Tuple[str, str]:
     if len(tokens) == 1:
         return tokens[0], ""
 
-    # Find first trim/badge token (after token 0 so base model is never empty)
+    # Find first trim/badge/series token (after token 0 so base model is never empty)
     for idx in range(1, len(tokens)):
-        if tokens[idx] in _MODEL_TRIM_TOKENS:
+        if tokens[idx] in _MODEL_TRIM_TOKENS or re.fullmatch(r"(?:S[1-9]|MY\d{2}|MK[1-9])", tokens[idx]):
             return " ".join(tokens[:idx]), " ".join(tokens[idx:])
 
     return cleaned, ""
