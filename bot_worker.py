@@ -2329,6 +2329,8 @@ class VehicleEmailParser:
         invoice_no = _extract_labeled_value(combined, [r"Tax\s*Invoice\s*(?:No|Number|#)", r"Invoice\s*(?:No|Number|#)"])
         if invoice_no:
             invoice_no = re.split(r"\s*[•|,]\s*|\s+", invoice_no)[0].strip()
+            if invoice_no.upper() in {"INVOICE", "TAX", "NO", "NUMBER", "DATE"} or not re.search(r"\d", invoice_no):
+                invoice_no = ""
         if not invoice_no:
             im = re.search(r"\b((?:WI|CT-VMA|INV)[A-Z0-9\-]{3,20})\b", combined, re.IGNORECASE)
             if im:
@@ -2336,7 +2338,7 @@ class VehicleEmailParser:
 
         invoice_date = _extract_labeled_value(combined, [r"Invoice\s*Date", r"Date"])
         if invoice_date:
-            invoice_date = re.split(r"\s{2,}|•|\|", invoice_date)[0].strip()
+            invoice_date = re.split(r"\s{2,}|•|\||(?=\bInvoice\s*(?:No|Number|#))", invoice_date, flags=re.IGNORECASE)[0].strip()
 
         return VehicleIntake(
             vendor_name=vendor_name,
@@ -3422,7 +3424,102 @@ class CarsPlusDriver:
             except Exception:
                 pass
 
+        def _find_unexpected_search_hwnd() -> int:
+            """Return HWND of any visible CarsPlus 'Search' popup window (indicates focus escaped grid into Account Key)."""
+            try:
+                import ctypes
+                from ctypes import wintypes
+
+                user32 = ctypes.windll.user32
+                target_pid = wintypes.DWORD(0)
+                user32.GetWindowThreadProcessId(g_wrapper.handle, ctypes.byref(target_pid))
+                found_hwnd = 0
+                WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+                def _cb(hwnd: int, _lparam: int) -> bool:
+                    nonlocal found_hwnd
+                    if not user32.IsWindowVisible(hwnd):
+                        return True
+                    pid = wintypes.DWORD(0)
+                    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                    if pid.value != target_pid.value:
+                        return True
+                    n = user32.GetWindowTextLengthW(hwnd)
+                    if n <= 0:
+                        return True
+                    buf = ctypes.create_unicode_buffer(n + 2)
+                    user32.GetWindowTextW(hwnd, buf, n + 2)
+                    if buf.value.strip().lower() == "search":
+                        found_hwnd = int(hwnd)
+                        return False
+                    return True
+
+                user32.EnumWindows(WNDENUMPROC(_cb), 0)
+                return found_hwnd
+            except Exception:
+                return 0
+
+        def _abort_if_focus_escaped(stage_label: str) -> None:
+            search_hwnd = _find_unexpected_search_hwnd()
+            if search_hwnd:
+                LOGGER.error(
+                    "SAFETY ABORT at %s: unexpected CarsPlus 'Search' window opened (hwnd=%s) during Vehicle Details grid entry!",
+                    stage_label,
+                    hex(search_hwnd),
+                )
+                try:
+                    import ctypes
+
+                    ctypes.windll.user32.PostMessageW(search_hwnd, 0x0010, 0, 0)  # WM_CLOSE
+                    self._pause(0.4)
+                except Exception:
+                    pass
+                self._cancel_pickups_cleanly(pickups_win)
+                raise UiAutomationError(
+                    f"Safety abort at {stage_label}: unexpected 'Search' window opened during Vehicle Details grid typing; cancelled Pickups."
+                )
+            try:
+                f_hwnd, f_cls = _get_remote_focus_class(g_wrapper.handle)
+                if f_cls and f_cls not in ("Edit", "TG60.ApexGridOleDB32.20", "ListBorder", "ComboLBox"):
+                    LOGGER.error(
+                        "SAFETY ABORT at %s: keyboard focus escaped Vehicle Details grid to hwnd=%s class=%r!",
+                        stage_label,
+                        hex(f_hwnd) if f_hwnd else None,
+                        f_cls,
+                    )
+                    self._cancel_pickups_cleanly(pickups_win)
+                    raise UiAutomationError(
+                        f"Safety abort at {stage_label}: focus escaped Vehicle Details grid to {f_cls!r}; cancelled Pickups."
+                    )
+            except UiAutomationError:
+                raise
+            except Exception:
+                pass
+
+        grid_cols = list(self.config.pickup_grid_columns)
         for row_idx, vehicle in enumerate(vehicles):
+            if row_idx > 0:
+                # Explicitly return to Column 1 (Rego) of Row row_idx without ever sending {TAB} on FixedPrice
+                # (in VB6 ApexGrid, {TAB} on the last column exits the grid onto Pickups buttons/Account Key!).
+                _ensure_carsplus_foreground()
+                pwa_keyboard.send_keys("{HOME}", pause=0.05)
+                self._pause(0.3)
+                pwa_keyboard.send_keys("{LEFT 16}", pause=0.02)
+                self._pause(0.35)
+                if row_idx < 10:
+                    row_rego_x = grect.left + 45
+                    row_rego_y = grect.top + 38 + (row_idx * 15)
+                    LOGGER.info(
+                        "Positioning Vehicle Details grid on Row %d/%d Rego left edge at (%d, %d)",
+                        row_idx + 1,
+                        len(vehicles),
+                        row_rego_x,
+                        row_rego_y,
+                    )
+                    pwa_mouse.click(button="left", coords=(row_rego_x, row_rego_y))
+                    self._pause(0.4)
+                _abort_if_focus_escaped(f"row_{row_idx + 1}_start")
+
             model_base, model_detail = _split_model_for_carsplus(vehicle.model)
             LOGGER.info(
                 "Populating Vehicle Details grid row %d/%d (Rego=%s, VIN=%s, Model=%r->%r/%r, Price=%s)",
@@ -3455,7 +3552,8 @@ class CarsPlusDriver:
                 "FixedPrice": "",
             }
 
-            for col_name in self.config.pickup_grid_columns:
+            for col_idx, col_name in enumerate(grid_cols):
+                is_last_col = col_idx == len(grid_cols) - 1
                 val = field_values.get(col_name, "")
                 already_advanced = False
                 if col_name == "Model":
@@ -3463,21 +3561,26 @@ class CarsPlusDriver:
                     self._pause(0.45)
                 if val:
                     _ensure_carsplus_foreground()
-                    # NOTE: Never send {HOME}/{END} in Apex True DBGrid cell-navigation mode —
+                    # NOTE: Never send {HOME}/{END} while typing inside an active cell —
                     # {HOME} jumps back to column 1 (Rego) and {END} jumps to the last column!
-                    # Single-clicking row 0 col 1 or tabbing past FixedPrice of row r-1 positions
-                    # the cursor cleanly at col 1 (Rego) of the new row.
                     pwa_keyboard.send_keys(_escape_send_keys(val), with_spaces=True, pause=0.05)
                     self._pause(0.45)
                     if col_name == "Model":
                         already_advanced = _select_from_grid_dropdown("Model", model_base, vehicle.model)
-                # Press TAB after every column — including the final column (FixedPrice) —
-                # which commits the current row, updates Total, AND advances into Row r+1, Col 1 (Rego).
-                if not already_advanced:
+
+                if is_last_col:
+                    # On FixedPrice (last column), NEVER send {TAB} — VB6 ApexGrid exits the grid
+                    # control onto Pickups's form controls (OK/Cancel/Account Key -> opens Search!).
+                    # Send {DOWN} instead to commit the row, update Total, and stay inside the grid.
+                    _ensure_carsplus_foreground()
+                    pwa_keyboard.send_keys("{DOWN}", pause=0.05)
+                    self._pause(0.45)
+                elif not already_advanced:
                     _ensure_carsplus_foreground()
                     pwa_keyboard.send_keys("{TAB}", pause=0.05)
                     self._pause(0.45 if col_name in ("Rego", "VIN") else 0.28)
-                # CarsPlus pops up a '#32770' prompt when tabbing off Rego/VIN:
+
+                # CarsPlus pops up a '#32770' prompt when tabbing off Rego/VIN/EngineNo:
                 #   - "Vehicle Exists / Already exists on the system" -> STOP immediately (already in CarsPlus!)
                 #   - "This vehicle has been processed before with MTA No. ..." -> historical sale, OK to continue.
                 popup_msg = self._dismiss_info_popup_if_present(f"grid_r{row_idx + 1}_{col_name}")
@@ -3506,6 +3609,8 @@ class CarsPlusDriver:
                             existing_status=existing_status,
                         )
                     self._pause(0.35)
+                if col_name in ("Rego", "Make", "VIN"):
+                    _abort_if_focus_escaped(f"grid_r{row_idx + 1}_{col_name}")
 
             self._pause(0.45)
             post_popup = self._dismiss_info_popup_if_present(f"grid_r{row_idx + 1}_post_commit")
@@ -3618,6 +3723,12 @@ class CarsPlusDriver:
             )
             bookings.append(BookingResult(mta_no=mta, account_key=resolved_account_key, raw_confirmation=raw_msg))
 
+        if not any(b.mta_no for b in bookings):
+            raise UiAutomationError(
+                f"Pickups OK did not return an MTA Numbers confirmation dialog (0/{len(vehicles)} MTAs captured; "
+                f"raw={raw_msg!r}); stopping before PPSR batch."
+            )
+
         # Wait briefly if CarsPlus is spooling the Pickup print slip ('Cancel Printing' dialog, ~5-6s)
         try:
             p_wrap = pickups_win.wrapper_object() if hasattr(pickups_win, "wrapper_object") else pickups_win
@@ -3698,8 +3809,8 @@ class CarsPlusDriver:
         if grid is not None:
             return grid
 
-        # On CarsPlus Pickups, 'Vehicle Details' is the 2nd tab centered at ~50% width, y=+14px from tab top
-        for frac in (0.50, 0.45, 0.55, 0.40, 0.60):
+        # On CarsPlus Pickups, 'Vehicle Details' is the 2nd tab centered around 45% width, y=+14px from tab top
+        for frac in (0.45, 0.50, 0.55, 0.40, 0.60):
             click_x = trect.left + int(tab_width * frac)
             click_y = trect.top + 14
             LOGGER.info("Clicking 'Vehicle Details' tab at screen coords (%d, %d)...", click_x, click_y)
@@ -4061,6 +4172,11 @@ class CarsPlusDriver:
                 dlg = self._app.top_window()
                 dlg_hwnd = int(dlg.handle)
                 if dlg_hwnd in (0, main_hwnd, pickups_hwnd):
+                    time.sleep(0.4)
+                    continue
+                dlg_title = (dlg.window_text() or "").strip().lower()
+                if dlg_title == "search":
+                    LOGGER.warning("Unexpected CarsPlus 'Search' window detected after Pickups OK; ignoring as MTA dialog.")
                     time.sleep(0.4)
                     continue
                 dlg_text = self._read_window_all_text(dlg)
