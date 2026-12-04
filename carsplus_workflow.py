@@ -123,6 +123,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         choices=("pickup", "ppsr-batch", "ppsr-portal", "ppsr-refresh", "payment", "all"),
     )
     parser.add_argument("--account-key", default="")
+    parser.add_argument("--account-type", default="", help="Optional CarsPlus Account Type override (e.g. PRIVATE or DEALER).")
     parser.add_argument("--vendor", default="")
     parser.add_argument("--mta", default="")
     parser.add_argument("--batch", default="")
@@ -145,6 +146,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     vehicle = VehicleIntake(
         vendor_name=args.vendor,
         account_key=args.account_key,
+        account_type=args.account_type,
         vin=args.vin,
         rego=args.rego,
         year=args.year,

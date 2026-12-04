@@ -286,6 +286,7 @@ class WorkerConfig:
 
     # Loaded auxiliary maps
     vendor_map: Dict[str, str] = field(default_factory=dict)
+    vendor_account_types: Dict[str, str] = field(default_factory=dict)
     ui_selectors: Dict[str, Any] = field(default_factory=lambda: json.loads(json.dumps(DEFAULT_UI_SELECTORS)))
 
     @classmethod
@@ -391,12 +392,7 @@ class WorkerConfig:
         for map_path in candidate_maps:
             try:
                 raw_map = json.loads(map_path.read_text(encoding="utf-8"))
-                loaded = {
-                    _normalize_key(k): str(v).strip()
-                    for k, v in raw_map.items()
-                    if not str(k).startswith("_") and str(v).strip()
-                }
-                cfg.vendor_map.update(loaded)
+                cfg.apply_vendor_map(raw_map)
             except Exception as exc:
                 LOGGER.warning("Failed to load vendor map %s: %s", map_path, exc)
 
@@ -409,6 +405,29 @@ class WorkerConfig:
                 LOGGER.warning("Failed to load UI selectors %s: %s", cfg.ui_selectors_file, exc)
 
         return cfg
+
+    def apply_vendor_map(self, raw_map: Dict[str, Any]) -> None:
+        """Load vendor -> AccountKey (and optional AccountType like PRIVATE/DEALER) entries."""
+        if not isinstance(raw_map, dict):
+            return
+        for k, v in raw_map.items():
+            if str(k).startswith("_"):
+                continue
+            norm_k = _normalize_key(str(k))
+            if not norm_k:
+                continue
+            if isinstance(v, dict):
+                acct_key = str(v.get("account_key") or v.get("accountKey") or "").strip()
+                acct_type = str(v.get("account_type") or v.get("accountType") or "").strip().upper()
+                if acct_key:
+                    self.vendor_map[norm_k] = acct_key
+                    if acct_type:
+                        self.vendor_account_types[norm_k] = acct_type
+                        self.vendor_account_types[acct_key.upper()] = acct_type
+            else:
+                acct_key = str(v).strip()
+                if acct_key:
+                    self.vendor_map[norm_k] = acct_key
 
     def validate_and_warn(self) -> List[str]:
         warnings: List[str] = []
@@ -471,6 +490,7 @@ class RawEmail:
 class VehicleIntake:
     vendor_name: str = ""
     account_key: str = ""
+    account_type: str = ""
     vin: str = ""
     rego: str = ""
     year: str = ""
@@ -498,6 +518,7 @@ class VehicleIntake:
         return {
             "vendor_name": self.vendor_name,
             "account_key": self.account_key,
+            "account_type": self.account_type,
             "vin": self.vin,
             "rego": self.rego,
             "year": self.year,
@@ -1672,17 +1693,18 @@ class VehicleEmailParser:
 
     def extract(self, raw_email: RawEmail) -> VehicleIntake:
         regex_result = self._extract_regex(raw_email)
+        raw_text = f"{raw_email.subject}\n{raw_email.body_text}"
 
         if self.config.llm_enabled and self.config.llm_api_key:
             try:
                 llm_result = self._extract_llm(raw_email)
                 merged = self._merge_results(primary=llm_result, fallback=regex_result)
-                self._resolve_vendor_map(merged)
+                self._resolve_vendor_map(merged, full_text=raw_text)
                 return merged
             except Exception as exc:
                 LOGGER.warning("LLM extraction failed (%s); using regex result.", exc)
 
-        self._resolve_vendor_map(regex_result)
+        self._resolve_vendor_map(regex_result, full_text=raw_text)
         return regex_result
 
     def _strip_noise_urls(self, text: str) -> str:
@@ -1764,15 +1786,29 @@ class VehicleEmailParser:
                 r"Purchased\s*From",
             ],
         )
-        if labeled and not self._is_internal_or_buyer_name(labeled) and not re.match(r"^(?:Delivery|Fee|Charge)\b", labeled, re.IGNORECASE):
+        if labeled and not self._is_internal_or_buyer_name(labeled) and not re.match(r"^(?:Delivery|Fee|Charge|Licence|License)\b", labeled, re.IGNORECASE):
             return labeled
+
+        # Multi-line "SELLER / PAYEE" section header (e.g. "SELLER / PAYEE   BILL TO\nCHRISTOPHER JAMES THORNTON   Valley Motor Auctions Pty Ltd")
+        lines = cleaned_text.splitlines()
+        for idx, line in enumerate(lines):
+            if re.search(r"\bSELLER\s*/\s*PAYEE\b", line, re.IGNORECASE):
+                for nxt in lines[idx + 1 : idx + 4]:
+                    stripped = nxt.strip()
+                    if not stripped or re.fullmatch(r"[\-_=\s]+", stripped):
+                        continue
+                    # Split multi-column row (SELLER / PAYEE on left, BILL TO on right)
+                    cand = re.split(r"\s{3,}|\bValley\s+Motor\s+Auctions\b", stripped, maxsplit=1, flags=re.IGNORECASE)[0].strip(" -:,.")
+                    if cand and len(cand) >= 3 and not self._is_internal_or_buyer_name(cand):
+                        return cand
+                break
 
         # Look for dealership trading names in email signature / invoice header (e.g. "Tony Leahey Motor Group")
         dealer_line_re = re.compile(
             r"^\s*([A-Za-z0-9&'\-., ]{3,65}\b(?:Motor\s+Group|Auto\s+Group|Motors|Automotive|Dealership|Autos|Cars))\s*$",
             re.IGNORECASE,
         )
-        for line in cleaned_text.splitlines():
+        for line in lines:
             m = dealer_line_re.match(line.strip())
             if m:
                 cand = re.sub(r"\s+", " ", m.group(1)).strip(" -:,.")
@@ -1788,6 +1824,11 @@ class VehicleEmailParser:
             cand = re.sub(r"\s+", " ", match.group(1)).strip(" -:,.")
             if not self._is_internal_or_buyer_name(cand):
                 return cand
+
+        # Tertiary: Remit-to "Account Name: <Payee>" on private/sole-trader invoices
+        acct_name = _extract_labeled_value(cleaned_text, [r"Account\s*Name", r"Payee(?:\s*Name)?"])
+        if acct_name and len(acct_name) >= 3 and not self._is_internal_or_buyer_name(acct_name):
+            return acct_name
 
         # Fallback to non-internal sender display name (ignoring @valleyauctions.com.au forwarders like Titles)
         if raw_email.sender and EXPECTED_DOMAIN not in raw_email.sender.lower():
@@ -1824,6 +1865,8 @@ class VehicleEmailParser:
                 "white", "black", "silver", "grey", "gray", "red", "blue", "green", "gold", "bronze",
                 "auto", "manual", "spts", "sports", "2wd", "4wd", "awd", "fwd", "rwd", "used", "new",
                 "wholesale", "tax", "invoice", "customer", "copy", "group", "motors", "city",
+                "registration", "rego", "reg", "vin", "chassis", "engine", "odometer", "variant",
+                "series", "colour", "color", "kms", "km", "sale",
             }
             model_tokens: List[str] = []
             for tok in tokens[:5]:
@@ -1852,8 +1895,20 @@ class VehicleEmailParser:
         vin, adj_rego, adj_year = self._extract_vin_and_rego(combined)
         account_key = _extract_labeled_value(
             combined,
-            [r"Account\s*Key", r"Account\s*(?:No|Number|Code)", r"Dealer\s*(?:Key|Code)", r"Acct\s*Key", r"AccountKey"],
+            [r"Account\s*Key", r"Dealer\s*(?:Key|Code)", r"Acct\s*Key", r"AccountKey"],
         )
+        if not account_key:
+            # Allow "Account No / Account Number / Account Code" ONLY when NOT inside a bank/remittance block (BSB / Bank / Remit)
+            acct_match = re.search(
+                r"(?im)^[\s>*\-•]*?(?:Account\s*(?:No|Number|Code))\s*(?:[:=\-]|is)\s*([^\r\n|]+)",
+                combined,
+            )
+            if acct_match:
+                ctx_start = max(0, acct_match.start() - 180)
+                ctx_end = min(len(combined), acct_match.end() + 120)
+                ctx_slice = combined[ctx_start:ctx_end]
+                if not re.search(r"\b(?:BSB|Remit\s+Payment|Bank\s*:|National\s+Australia|Commonwealth\s+Bank|Westpac|ANZ|NAB)\b", ctx_slice, re.IGNORECASE):
+                    account_key = acct_match.group(1).strip().strip(".,;")
         if account_key:
             account_key = re.split(r"\s{2,}|\(|/", account_key)[0].strip().upper()
 
@@ -1861,10 +1916,10 @@ class VehicleEmailParser:
 
         rego = _extract_labeled_value(
             combined,
-            [r"Rego\s*(?:No|Number)?", r"Registration(?:\s*(?:No|Number))?", r"Reg\s*(?:No|Number|#)", r"Plate(?:\s*No)?"],
+            [r"Rego\s*(?:No|Number)?", r"Registration(?:\s*(?:No|Number))?", r"Reg(?:\s*(?:No|Number|#))?", r"Plate(?:\s*No)?"],
         )
         if rego:
-            rego = re.split(r"\s{2,}|\(|,", rego)[0].strip().upper()
+            rego = re.split(r"\s+|\(|,|•", rego)[0].strip().upper()
             if (
                 rego in {"EXPIRY", "EXPIRY:", "NO", "NO:", "NUMBER", "DATE", "STATUS", "NONE", "OUR", "SALE", "PRICE"}
                 or len(rego) < 3
@@ -1872,6 +1927,16 @@ class VehicleEmailParser:
                 or not any(ch.isdigit() for ch in rego)
             ):
                 rego = ""
+        if not rego:
+            rm = re.search(
+                r"\bRegistration(?:\s*No\.?)?\s+([A-Z0-9]{4,7})(?:\s*\([A-Z]{2,3}\))?\b",
+                combined,
+                re.IGNORECASE,
+            )
+            if rm:
+                cand_rego = rm.group(1).strip().upper()
+                if any(ch.isalpha() for ch in cand_rego) and any(ch.isdigit() for ch in cand_rego) and not is_valid_vin(cand_rego):
+                    rego = cand_rego
         if not rego and adj_rego:
             rego = adj_rego
 
@@ -1922,11 +1987,20 @@ class VehicleEmailParser:
         model = _extract_labeled_value(combined, [r"Model", r"Series"])
         style = _extract_labeled_value(combined, [r"Body\s*Style", r"Style", r"Body\s*Type", r"Body"])
         colour = _extract_labeled_value(combined, [r"Vehicle\s*Colou?r", r"Exterior\s*Colou?r", r"Colour", r"Color"])
+        if not colour:
+            cm = re.search(
+                r"Odometer\s*/\s*Colou?r\s*[:\-]?\s*[^\r\n]*?/\s*([A-Za-z]+)",
+                combined,
+                re.IGNORECASE,
+            )
+            if cm:
+                colour = cm.group(1).strip().upper()
 
-        # Price: prioritize Balance Owing / Balance Payable / Total Inclusive of GST before generic ex-GST amounts
+        # Price: prioritize Balance Owing / Balance Payable / Total Amount Due / Total Inclusive of GST before ex-GST amounts
         price = ""
         inc_gst_patterns = [
             re.compile(r"BALANCE\s+(?:OWING|PAYABLE)(?:\s*\([^)]*\))?\s*[:\-]?\s*\$\s*([\d,]+(?:\.\d{1,2})?)", re.IGNORECASE),
+            re.compile(r"TOTAL\s+AMOUNT\s+DUE\s*[:\-]?\s*\$\s*([\d,]+(?:\.\d{1,2})?)", re.IGNORECASE),
             re.compile(r"(?:VEHICLE\s+)?TOTAL\s+INCLUSIVE\s+OF\s+G\.?S\.?T\.?\s*[:\-]?\s*\$\s*([\d,]+(?:\.\d{1,2})?)", re.IGNORECASE),
             re.compile(r"TOTAL\s*\(?INC\.?\s*G\.?S\.?T\.?\)?\s*[:\-]?\s*\$\s*([\d,]+(?:\.\d{1,2})?)", re.IGNORECASE),
         ]
@@ -2003,6 +2077,20 @@ class VehicleEmailParser:
 
         if not year and matched_desc_line:
             ym = re.search(r"\b(19[5-9]\d|20[0-4]\d)\b", matched_desc_line)
+            if ym and int(ym.group(1)) <= current_max_year:
+                year = ym.group(1)
+
+        if not year and make:
+            ym = re.search(rf"\b(19[5-9]\d|20[0-4]\d)\s+{re.escape(make)}\b", combined, re.IGNORECASE)
+            if ym and int(ym.group(1)) <= current_max_year:
+                year = ym.group(1)
+
+        if not year:
+            ym = re.search(
+                r"(?:Variant\s*/\s*Series|MY\d{2})\s*[^\r\n]*?\((19[5-9]\d|20[0-4]\d)\)",
+                combined,
+                re.IGNORECASE,
+            )
             if ym and int(ym.group(1)) <= current_max_year:
                 year = ym.group(1)
 
@@ -2130,6 +2218,7 @@ class VehicleEmailParser:
         return VehicleIntake(
             vendor_name=primary.vendor_name or fallback.vendor_name,
             account_key=primary.account_key or fallback.account_key,
+            account_type=primary.account_type or fallback.account_type,
             vin=primary.vin if is_valid_vin(primary.vin) else fallback.vin,
             rego=primary.rego or fallback.rego,
             year=primary.year or fallback.year,
@@ -2142,19 +2231,53 @@ class VehicleEmailParser:
             has_tax_invoice=primary.has_tax_invoice or fallback.has_tax_invoice,
         )
 
-    def _resolve_vendor_map(self, intake: VehicleIntake) -> None:
-        if intake.account_key or not intake.vendor_name or not self.config.vendor_map:
+    def _resolve_vendor_map(self, intake: VehicleIntake, full_text: str = "") -> None:
+        if not self.config.vendor_map and not self.config.vendor_account_types:
             return
-        norm_vendor = _normalize_key(intake.vendor_name)
-        if norm_vendor in self.config.vendor_map:
-            intake.account_key = self.config.vendor_map[norm_vendor]
+
+        def _apply_match(name_key: str, acct_key: str) -> None:
+            intake.account_key = acct_key
+            if not intake.account_type:
+                acct_type = (
+                    self.config.vendor_account_types.get(name_key)
+                    or self.config.vendor_account_types.get(acct_key.upper())
+                    or ""
+                )
+                if acct_type:
+                    intake.account_type = acct_type
+
+        if intake.account_key:
+            if not intake.account_type:
+                mapped_type = self.config.vendor_account_types.get(intake.account_key.upper(), "")
+                if mapped_type:
+                    intake.account_type = mapped_type
             return
-        # Substring match fallback if unambiguous
-        matches = [
-            acct for name_key, acct in self.config.vendor_map.items() if name_key and (name_key in norm_vendor or norm_vendor in name_key)
-        ]
-        if len(set(matches)) == 1:
-            intake.account_key = matches[0]
+
+        if intake.vendor_name:
+            norm_vendor = _normalize_key(intake.vendor_name)
+            if norm_vendor in self.config.vendor_map:
+                _apply_match(norm_vendor, self.config.vendor_map[norm_vendor])
+                return
+            # Substring match fallback if unambiguous
+            matches = [
+                (name_key, acct)
+                for name_key, acct in self.config.vendor_map.items()
+                if name_key and (name_key in norm_vendor or norm_vendor in name_key)
+            ]
+            if len({acct for _, acct in matches}) == 1:
+                _apply_match(matches[0][0], matches[0][1])
+                return
+
+        # Full-text fallback (catches invoices where seller/licence/ABN appears outside labeled headers)
+        if full_text:
+            norm_full = _normalize_key(full_text)
+            text_matches = [
+                (name_key, acct)
+                for name_key, acct in self.config.vendor_map.items()
+                if len(name_key) >= 5 and re.search(rf"(?<![a-z0-9]){re.escape(name_key)}(?![a-z0-9])", norm_full)
+            ]
+            if len({acct for _, acct in text_matches}) == 1:
+                _apply_match(text_matches[0][0], text_matches[0][1])
 
 
 # ------------------------------------------------------------------------------
@@ -2737,13 +2860,18 @@ class CarsPlusDriver:
     # ------------------------------------------------------------------
 
     def book_pickup(self, vehicle: VehicleIntake) -> BookingResult:
+        effective_account_type = (
+            vehicle.account_type
+            or self.config.vendor_account_types.get((vehicle.account_key or "").strip().upper(), "")
+            or self.config.pickup_account_type
+        ).strip().upper()
         if self.config.dry_run:
             fake_mta = f"DRY-MTA-{vehicle.vin[-6:]}"
             acct = vehicle.account_key or f"LOOKUP({vehicle.vendor_name})"
             LOGGER.info(
                 "[DRY-RUN][Step 1] Daily Jobs > Pickup > Pickups (Ctrl+U): "
                 "AccountType=%s, Division=%s, Category=%s, Purch./Cons.=%s, AccountKey=%s",
-                self.config.pickup_account_type,
+                effective_account_type,
                 self.config.pickup_division,
                 self.config.pickup_category,
                 self.config.pickup_purch_cons,
@@ -2768,7 +2896,7 @@ class CarsPlusDriver:
         pickups_win = self._wait_window("pickups_window")
 
         # Populate header dropdowns
-        self._set_combo(pickups_win, "account_type", self.config.pickup_account_type)
+        self._set_combo(pickups_win, "account_type", effective_account_type)
         self._set_combo(pickups_win, "division", self.config.pickup_division)
         self._set_combo(pickups_win, "category", self.config.pickup_category)
         self._set_combo(pickups_win, "purch_cons", self.config.pickup_purch_cons)
@@ -2782,11 +2910,15 @@ class CarsPlusDriver:
             acct_ctrl = self._find_control(pickups_win, "account_key")
             a_wrap = acct_ctrl.wrapper_object() if hasattr(acct_ctrl, "wrapper_object") else acct_ctrl
             arect = a_wrap.rectangle()
-            LOGGER.info("Entering mapped Account Key '%s' directly on Pickups (skipping dealer search).", resolved_account_key)
+            LOGGER.info(
+                "Entering mapped Account Key '%s' (AccountType=%s) directly on Pickups (skipping dealer search).",
+                resolved_account_key,
+                effective_account_type,
+            )
             # Click left edge of masked AfxOleControl42 ('▌_____________') so typing starts at position 0
             pwa_mouse.click(button="left", coords=(arect.left + 8, (arect.top + arect.bottom) // 2))
             self._pause(0.25)
-            pwa_keyboard.send_keys("{HOME}{DELETE 12}", pause=0.03)
+            pwa_keyboard.send_keys("{HOME}{DELETE 16}", pause=0.03)
             self._pause(0.15)
             pwa_keyboard.send_keys(_escape_send_keys(resolved_account_key), pause=0.06)
             self._pause(0.3)

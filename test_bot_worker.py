@@ -775,11 +775,7 @@ def test_new_england_toyota_wholesale_invoice_extraction(tmp_path: Path) -> None
     cfg = make_test_config(tmp_path, dry_run=True)
     # Load the real vendor_map.example.json entries
     raw_map = json.loads(Path("vendor_map.example.json").read_text(encoding="utf-8"))
-    cfg.vendor_map = {
-        bw._normalize_key(k): str(v).strip()
-        for k, v in raw_map.items()
-        if not str(k).startswith("_") and str(v).strip()
-    }
+    cfg.apply_vendor_map(raw_map)
     parser = bw.VehicleEmailParser(cfg)
     raw = bw.RawEmail(
         uid="601",
@@ -821,6 +817,62 @@ def test_new_england_toyota_wholesale_invoice_extraction(tmp_path: Path) -> None
     assert v.model.upper() == "EVOQUE"
     assert v.style.upper() == "WAGON"
     assert v.price == "6100.00"
+    assert v.has_tax_invoice is True
+
+
+def test_christopher_thornton_private_vendor_invoice_extraction(tmp_path: Path) -> None:
+    import json
+
+    cfg = make_test_config(tmp_path, dry_run=True)
+    raw_map = json.loads(Path("vendor_map.example.json").read_text(encoding="utf-8"))
+    cfg.apply_vendor_map(raw_map)
+    parser = bw.VehicleEmailParser(cfg)
+    raw = bw.RawEmail(
+        uid="602",
+        message_id="<ct-vma-281474@example.com>",
+        sender="Titles <titles@valleyauctions.com.au>",
+        subject="Fw: TAX INVOICE CT-VMA-281474-FINAL",
+        date="Sat, 21 Nov 2026 10:00:00 +1100",
+        body_text=(
+            "--- PDF ATTACHMENT: CT-VMA-281474-FINAL.pdf ---\n"
+            "TAX INVOICE\n"
+            "Date: 21 November 2026\n"
+            "Invoice No: CT-VMA-281474-FINAL\n"
+            "MTA Number: 281474\n"
+            "SELLER / PAYEE                         BILL TO\n"
+            "CHRISTOPHER JAMES THORNTON             Valley Motor Auctions Pty Ltd\n"
+            "143 GONOO GONOO ROAD                   47 Munibung Road\n"
+            "WEST TAMWORTH NSW 2340                 Cardiff NSW 2285\n"
+            "ABN: 81 531 730 974\n"
+            "Dealer Licence: MD103430\n"
+            "VEHICLE SPECIFICATIONS\n"
+            "Make / Model        KIA RIO                  Registration       CN30BP (NSW)\n"
+            "Variant / Series    S JB MY10 (2010)         Engine Number      G4EDAH625651\n"
+            "VIN / Chassis       KNADH513LB6723593        Odometer / Colour  269,906 Kms / SILVER\n"
+            "Description                                                     Total (Inc. GST)\n"
+            "Sale of Motor Vehicle\n"
+            "2010 KIA RIO S • Reg: CN30BP • VIN: KNADH513LB6723593                    $500.00\n"
+            "Subtotal (Excl. GST)                                                     $454.55\n"
+            "GST (10%)                                                                 $45.45\n"
+            "Total Amount Due                                                         $500.00\n"
+            "PAYMENT & SETTLEMENT DETAILS\n"
+            "Remit Payment To:\n"
+            "Bank: NAB\n"
+            "BSB: 082748\n"
+            "Account Number: 262311108\n"
+            "Account Name: CHRISTOPHER JAMES THORNTON\n"
+        ),
+    )
+    v = parser.extract(raw)
+    assert v.account_key == "THORNTON35405"
+    assert v.account_type == "PRIVATE"
+    assert v.vin == "KNADH513LB6723593"
+    assert v.rego == "CN30BP"
+    assert v.year == "2010"
+    assert v.make.upper() == "KIA"
+    assert v.model.upper() == "RIO"
+    assert v.colour.upper() == "SILVER"
+    assert v.price == "500.00"
     assert v.has_tax_invoice is True
 
 
