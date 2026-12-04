@@ -93,9 +93,9 @@ DEFAULT_UI_SELECTORS: Dict[str, Dict[str, Any]] = {
         "mta_no_field": {"title_re": r".*(?:MTA\s*No|Stock\s*No).*", "class_name_re": r".*(?:Edit|ThunderRT6TextBox|AfxOleControl42|Static).*"},
         "pickups_ok_btn": {"class_name": "ThunderRT6CommandButton", "title_re": r"^&?OK$", "control_id": 4},
         "pickups_cancel_btn": {"class_name": "ThunderRT6CommandButton", "title_re": r"^&?Cancel$", "control_id": 3},
-        # Step 2: Vehicle - PPSR - Create Batch (exact VB6 coordinates & IDs)
-        "manual_batch_btn": {"title_re": r".*Manual\s*Batch.*", "class_name_re": r".*(?:Button|ThunderRT6CommandButton|ThunderRT6OptionButton).*"},
-        "manual_batch_mta_field": {"class_name_re": r".*(?:AfxOleControl42|ThunderRT6TextBox|Edit).*", "rel_y": 126, "rel_x": 108},
+        # Step 2: Vehicle - PPSR - Create Batch (exact VB6 coordinates & IDs from carsplus_live_trace.txt)
+        "manual_batch_btn": {"class_name": "ThunderRT6OptionButton", "title_re": r".*Manual\s*Batch.*", "control_id": 10},
+        "manual_batch_mta_field": {"class_name": "AfxOleControl42", "rel_y": 123, "rel_x": 108},
         "add_vehicle_btn": {"title_re": r".*Add\s*Vehicle.*", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*"},
         "batch_type": {"class_name": "ComboBox", "rel_y": 122, "rel_x": 23},
         "get_batch_btn": {"class_name": "ThunderRT6CommandButton", "title_re": r".*Get\s*Batch.*", "control_id": 5},
@@ -103,8 +103,9 @@ DEFAULT_UI_SELECTORS: Dict[str, Dict[str, Any]] = {
         "batch_grid": {"class_name": "TG60.ApexGridOleDB32.20", "found_index": 0},
         "batch_ok_btn": {"class_name": "ThunderRT6CommandButton", "title_re": r"^&?OK$", "control_id": 13},
         "batch_cancel_btn": {"class_name": "ThunderRT6CommandButton", "title_re": r"^&?Cancel$", "control_id": 12},
-        "ppsr_refresh_btn": {"title_re": r"^&?Refresh$", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*"},
-        "ppsr_print_certs_btn": {"title_re": r".*Print\s*Cert.*", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*"},
+        "ppsr_refresh_btn": {"class_name": "ThunderRT6CommandButton", "title_re": r"^&?Refresh$", "control_id": 2},
+        "ppsr_print_certs_btn": {"class_name": "ThunderRT6CommandButton", "title_re": r".*Print\s*Cert.*", "control_id": 1},
+        "ppsr_cancel_btn": {"class_name": "ThunderRT6CommandButton", "title_re": r"^&?Cancel$", "control_id": 3},
         "process_reply_btn": {"title_re": r".*(?:&?Refresh|Process|Sync|Import|Apply|OK).*", "class_name_re": r".*(?:Button|ThunderRT6CommandButton).*"},
         # Step 3: Alter Payment Status - Change (exact VB6 coordinates & IDs)
         "payment_mta_search": {"class_name": "AfxOleControl42", "rel_y": 57, "rel_x": 21},
@@ -3166,11 +3167,11 @@ class CarsPlusDriver:
         from pywinauto import mouse as pwa_mouse  # type: ignore[import-not-found]
 
         # Focus ApexGrid and click Row 1, Column 1 (Rego):
-        # Measured on CarsPlus v3.43.1 (including 3D bevel + 2-line column header):
-        #   - Header spans ~0..37px
-        #   - Row 1 spans ~37..50px (dead center = +44px)
-        #   - Row 2 spans ~50..66px
-        # Horizontally: row selector is ~39px, Rego column spans ~39..98px.
+        # Verified in carsplus_live_trace.txt (grid top rel_y=127, Row 1 Edit rel_y=158 h=14, Row 2 rel_y=173):
+        #   - Header spans 0..31px
+        #   - Row 1 spans 31..45px (dead center = +38px)
+        #   - Row 2 spans 46..60px (15px row height)
+        # Horizontally: row selector is ~41px, Rego column spans 41..94px.
         # Click ONCE near the LEFT edge (+45) instead of clicking twice at +68, because
         # CarsPlus's Rego cell is fixed-width space-padded and a second click to the right
         # places the caret 6 spaces in (truncating 'EXS29M' to '      EX').
@@ -3179,7 +3180,7 @@ class CarsPlusDriver:
         except Exception:
             pass
         first_cell_x = grect.left + 45
-        first_cell_y = grect.top + 44
+        first_cell_y = grect.top + 38
         LOGGER.info(
             "Focusing Vehicle Details ApexGrid rect=%s -> clicking Row 1 Rego left edge at (%d, %d)",
             grect,
@@ -3617,10 +3618,27 @@ class CarsPlusDriver:
             )
             bookings.append(BookingResult(mta_no=mta, account_key=resolved_account_key, raw_confirmation=raw_msg))
 
+        # Wait briefly if CarsPlus is spooling the Pickup print slip ('Cancel Printing' dialog, ~5-6s)
+        try:
+            p_wrap = pickups_win.wrapper_object() if hasattr(pickups_win, "wrapper_object") else pickups_win
+            print_deadline = time.monotonic() + 12.0
+            while time.monotonic() < print_deadline and pickups_win.exists(timeout=0.3):
+                p_title = (p_wrap.window_text() or "").strip()
+                if p_title.lower() == "pickups":
+                    try:
+                        ok_ctrl = self._find_control(pickups_win, "pickups_ok_btn", timeout=0.5)
+                        if ok_ctrl.is_enabled():
+                            break
+                    except Exception:
+                        break
+                time.sleep(0.5)
+        except Exception:
+            pass
+
         # Close Pickups cleanly if CarsPlus reset it to a blank form after saving
         try:
             if pickups_win.exists(timeout=0.6):
-                self._find_control(pickups_win, "pickups_cancel_btn", timeout=2.0).click_input()
+                self._find_control(pickups_win, "pickups_cancel_btn", timeout=2.5).click_input()
                 self._pause(0.4)
         except Exception:
             pass
@@ -4442,12 +4460,21 @@ class CarsPlusDriver:
                 batch_no,
             )
 
-        # Close PPSR - Batch Details cleanly (1st Cancel may clear the form, 2nd closes it)
+        # Close PPSR - Batch Details cleanly (cid=3 '&Cancel'; 1st click may clear, 2nd closes)
         for _ in range(2):
             try:
                 if not reply_win.exists(timeout=0.6):
                     break
-                self._find_control(reply_win, "cancel_btn", timeout=2.0).click_input()
+                clicked_cancel = False
+                for btn_key in ("ppsr_cancel_btn", "cancel_btn"):
+                    try:
+                        self._find_control(reply_win, btn_key, timeout=2.0).click_input()
+                        clicked_cancel = True
+                        break
+                    except Exception:
+                        continue
+                if not clicked_cancel:
+                    break
                 self._pause(0.5)
             except Exception:
                 break
@@ -4514,13 +4541,15 @@ class CarsPlusDriver:
         vehicle: VehicleIntake,
         mta_no: str,
         allow_withhold_save: bool = False,
+        keep_open: bool = False,
     ) -> PaymentCheckStatus:
         desired_tax_invoice = "YES" if vehicle.has_tax_invoice else "NO"
         if self.config.dry_run:
             LOGGER.info(
-                "[DRY-RUN][Step 3] Daily Jobs > Payments > Alter Payment Status: "
+                "[DRY-RUN][Step 3] Daily Jobs > Payments > Alter Payment Status (keep_open=%s): "
                 "ESC to clear -> enter MTA=%s (fallback Rego=%s) + TAB -> set Tax Invoice=%s, Stat Dec=YES, Dispute=NO -> "
                 "verify PPSR=CLEARED -> click Update -> confirm %s -> click OK",
+                keep_open,
                 mta_no,
                 vehicle.rego,
                 desired_tax_invoice,
@@ -4540,11 +4569,19 @@ class CarsPlusDriver:
         from pywinauto import keyboard as pwa_keyboard  # type: ignore[import-not-found]
 
         self.connect()
-        self._retry("open_alter_payment", lambda: self._menu_or_hotkey("Daily Jobs->Payments->Alter Payment Status"))
+        # Reuse Alter Payment Status if it is already open (e.g., immediately after saving
+        # the previous vehicle on a multi-vehicle invoice, CarsPlus resets the same window
+        # to 'Alter Payment Status - Select' with focus already in MTA Number = '0').
+        pay_win = None
+        reused_window = False
+        try:
+            pay_win = self._wait_window("alter_payment_any_window", timeout=1.2)
+            reused_window = True
+            LOGGER.info("Reusing already-open CarsPlus Alter Payment Status window.")
+        except Exception:
+            self._retry("open_alter_payment", lambda: self._menu_or_hotkey("Daily Jobs->Payments->Alter Payment Status"))
+            pay_win = self._wait_window("alter_payment_any_window")
 
-        # CarsPlus opens 'Alter Payment Status - Change' auto-populated with a previous vehicle
-        # (or 'Alter Payment Status - Select' with MTA Number = 0).
-        pay_win = self._wait_window("alter_payment_any_window")
         p_wrap = pay_win.wrapper_object() if hasattr(pay_win, "wrapper_object") else pay_win
         try:
             p_wrap.set_focus()
@@ -4553,7 +4590,13 @@ class CarsPlusDriver:
         self._pause(0.4)
 
         win_title = (p_wrap.window_text() or "").strip()
-        LOGGER.info("Opened CarsPlus payment window: %r (target MTA=%s, Rego=%s)", win_title, mta_no, vehicle.rego)
+        LOGGER.info(
+            "Active CarsPlus payment window: %r (reused=%s, target MTA=%s, Rego=%s)",
+            win_title,
+            reused_window,
+            mta_no,
+            vehicle.rego,
+        )
 
         # Always press ESC when a previous vehicle auto-populated ('Alter Payment Status - Change')
         # so the form clears to 'Alter Payment Status - Select' (MTA Number = 0 highlighted & focused).
@@ -4571,9 +4614,10 @@ class CarsPlusDriver:
         target_val = str(mta_no).strip() if mta_no else vehicle.rego.strip().upper()
         LOGGER.info("Entering %s=%r on %r and pressing {TAB} to load vehicle...", target_key, target_val, win_title)
 
-        if target_key == "payment_mta_search" and pressed_esc:
-            # Right after {ESC}, CarsPlus already focuses MTA Number with '0' highlighted in blue:
-            # typing digits directly replaces '0' cleanly without breaking ActiveX selection.
+        reused_select = reused_window and "SELECT" in win_title.upper()
+        if target_key == "payment_mta_search" and (pressed_esc or reused_select):
+            # Right after {ESC} or after clicking &OK on the previous vehicle, CarsPlus already
+            # focuses MTA Number with '0' highlighted in blue: typing digits replaces '0' cleanly.
             pwa_keyboard.send_keys(_escape_send_keys(target_val), pause=0.06)
             self._pause(0.3)
             pwa_keyboard.send_keys("{TAB}", pause=0.05)
@@ -4690,8 +4734,11 @@ class CarsPlusDriver:
                 try:
                     if change_win.exists(timeout=0.4):
                         status.payment_status = self._read_payment_status(change_win) or status.payment_status or "WITHHOLD"
-                        self._find_control(change_win, "payment_cancel_btn", timeout=2.0).click_input()
-                        self._pause(0.4)
+                        if not keep_open:
+                            self._find_control(change_win, "payment_cancel_btn", timeout=2.0).click_input()
+                            self._pause(0.4)
+                        else:
+                            LOGGER.info("Keeping Alter Payment Status - Select open for next vehicle.")
                     else:
                         status.payment_status = status.payment_status or "WITHHOLD"
                 except Exception:
@@ -4699,7 +4746,11 @@ class CarsPlusDriver:
                 return status
 
             try:
-                self._find_control(change_win, "payment_cancel_btn", timeout=4.0).click_input()
+                if keep_open:
+                    pwa_keyboard.send_keys("{ESC}", pause=0.05)
+                    self._pause(0.4)
+                else:
+                    self._find_control(change_win, "payment_cancel_btn", timeout=4.0).click_input()
             except Exception:
                 change_win.type_keys("{ESC}")
             return status
@@ -4760,7 +4811,10 @@ class CarsPlusDriver:
         status.payment_status = updated_payment_status
         if updated_payment_status.strip().upper() not in ("OK TO PAY", "PAID"):
             try:
-                self._find_control(change_win, "payment_cancel_btn", timeout=3.0).click_input()
+                if keep_open:
+                    pwa_keyboard.send_keys("{ESC}", pause=0.05)
+                else:
+                    self._find_control(change_win, "payment_cancel_btn", timeout=3.0).click_input()
             except Exception:
                 pass
             raise UiAutomationError(
@@ -4782,17 +4836,21 @@ class CarsPlusDriver:
             LOGGER.info("Sending Alt+O (&OK) on Alter Payment Status - Change for MTA=%s.", mta_no)
             pwa_keyboard.send_keys("%o", pause=0.05)
 
-        self._pause(1.5)
+        self._pause(1.2)
         self._dismiss_info_popup_if_present("alter_payment_ok")
-        # If CarsPlus returned Alter Payment Status to Select mode after saving OK, close it cleanly
-        try:
-            if change_win.exists(timeout=0.6):
-                cur_t = (p_wrap.window_text() or "").strip().upper()
-                if "SELECT" in cur_t:
-                    self._find_control(change_win, "payment_cancel_btn", timeout=2.0).click_input()
-                    self._pause(0.4)
-        except Exception:
-            pass
+        # Clicking &OK resets Alter Payment Status to Select mode (MTA=0 focused).
+        # Keep it open when processing more vehicles in the same invoice; close via Cancel after the last one.
+        if not keep_open:
+            try:
+                if change_win.exists(timeout=0.6):
+                    cur_t = (p_wrap.window_text() or "").strip().upper()
+                    if "SELECT" in cur_t:
+                        self._find_control(change_win, "payment_cancel_btn", timeout=2.0).click_input()
+                        self._pause(0.4)
+            except Exception:
+                pass
+        else:
+            LOGGER.info("Keeping Alter Payment Status - Select open for next vehicle after MTA=%s.", mta_no)
         LOGGER.info("Updated Payment Status to %s for MTA=%s / VIN=%s", updated_payment_status, mta_no, vehicle.vin)
         return status
 
@@ -5236,11 +5294,12 @@ class RpaWorker:
                     body_text=raw_email.body_text,
                 )
 
+                keep_open = idx < len(pending)
                 if not ppsr_result.is_cleared:
                     withhold_payment: Optional[PaymentCheckStatus] = None
                     try:
                         withhold_payment = self.carsplus.alter_payment_status_to_ok(
-                            vehicle, booking.mta_no, allow_withhold_save=True
+                            vehicle, booking.mta_no, allow_withhold_save=True, keep_open=keep_open
                         )
                     except Exception as exc:
                         LOGGER.warning(
@@ -5284,7 +5343,9 @@ class RpaWorker:
                     outcomes.append(item_outcome)
                     continue
 
-                payment_status = self.carsplus.alter_payment_status_to_ok(vehicle, booking.mta_no)
+                payment_status = self.carsplus.alter_payment_status_to_ok(
+                    vehicle, booking.mta_no, keep_open=keep_open
+                )
                 if not payment_status.is_compliant:
                     summary = (
                         f"[EXCEPTION] Invoice={inv_no} VIN={vehicle.vin} (MTA={booking.mta_no}): "

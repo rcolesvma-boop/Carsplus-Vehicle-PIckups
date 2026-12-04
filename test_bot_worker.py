@@ -1236,7 +1236,12 @@ def test_live_multi_vehicle_batch_workflow_mixed_ppsr(tmp_path: Path) -> None:
         v2.vin: bw.PpsrResult(batch_no="49001", vin=v2.vin, ppsr_status="ENCUMBERED", wovr_status="CLEAR", result_url="http://ppsr/49001", stock_no="281831"),
     }
 
-    def _alter_side_effect(vehicle: bw.VehicleIntake, mta_no: str, allow_withhold_save: bool = False) -> bw.PaymentCheckStatus:
+    def _alter_side_effect(
+        vehicle: bw.VehicleIntake,
+        mta_no: str,
+        allow_withhold_save: bool = False,
+        keep_open: bool = False,
+    ) -> bw.PaymentCheckStatus:
         if allow_withhold_save:
             return bw.PaymentCheckStatus("YES", "YES", "NO", "ENCUMBERED", "WITHHOLD")
         return bw.PaymentCheckStatus("YES", "YES", "NO", "CLEARED", "OK TO PAY")
@@ -1260,8 +1265,10 @@ def test_live_multi_vehicle_batch_workflow_mixed_ppsr(tmp_path: Path) -> None:
     carsplus.create_ppsr_batch_multi.assert_called_once_with([v1, v2], ["281830", "281831"])
     ppsr_portal.submit_and_verify_batch_multi.assert_called_once_with("49001", [v1.vin, v2.vin])
     carsplus.sync_ppsr_reply.assert_called_once()
-    # Step 3 ran ONCE per vehicle (cleared -> OK TO PAY, encumbered -> WITHHOLD + alert with invoice no)
+    # Step 3 ran ONCE per vehicle, keeping the window open on vehicle 1 and closing after vehicle 2
     assert carsplus.alter_payment_status_to_ok.call_count == 2
+    assert carsplus.alter_payment_status_to_ok.call_args_list[0].kwargs["keep_open"] is True
+    assert carsplus.alter_payment_status_to_ok.call_args_list[1].kwargs["keep_open"] is False
     alerter.send_alert.assert_called_once()
     assert "CT-VMA-CONS-01" in alerter.send_alert.call_args.kwargs["subject"]
     assert v2.vin in alerter.send_alert.call_args.kwargs["subject"]
