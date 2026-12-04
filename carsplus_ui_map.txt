@@ -1,41 +1,25 @@
 ================================================================================
-CarsPlus UI Inspection Map (pywinauto UIA backend + VB6 menu companion)
-Timestamp : 2026-12-04T11:19:38
+CarsPlus UI Tree & Inspection Map (Fast Win32 + Bounded UIA)
+Timestamp : 2026-12-04T12:59:15
 Title     : CarsPlus - Valley Motor Auctions Pty Ltd - v3.43.1
-Handle    : 0x9a0ade
-PID       : 22288
+Handle    : 0x701ca
+PID       : 16776
 Class     : ThunderRT6MDIForm
 Rect      : (-8, -8, 1928, 1048)
 ================================================================================
 
 --------------------------------------------------------------------------------
-1. TOP-LEVEL MENUS (UIA MenuBar)
+1. FULL MENU HIERARCHY (Win32 classic VB6 menu)
 --------------------------------------------------------------------------------
-UIA MenuBar #0: name='System'
-  - 'System' | auto_id='' | rect=(0, 0, 22, 22)
-UIA MenuBar #1: name='Application'
-  - 'File' | auto_id='' | rect=(0, 23, 32, 42)
-  - 'Daily Jobs' | auto_id='' | rect=(32, 23, 98, 42)
-  - 'Desks' | auto_id='' | rect=(98, 23, 142, 42)
-  - 'Enquiry' | auto_id='' | rect=(142, 23, 196, 42)
-  - 'Reports' | auto_id='' | rect=(196, 23, 250, 42)
-  - 'Special Jobs' | auto_id='' | rect=(250, 23, 327, 42)
-  - 'View' | auto_id='' | rect=(327, 23, 366, 42)
-  - 'Window' | auto_id='' | rect=(366, 23, 424, 42)
-  - 'Help' | auto_id='' | rect=(424, 23, 463, 42)
-
---------------------------------------------------------------------------------
-1b. FULL MENU HIERARCHY (Win32 classic VB6 menu fallback)
---------------------------------------------------------------------------------
-- '&File' (id=113312611)
-  - '&Accounts' (id=90311183)
+- '&File' (id=8126595)
+  - '&Accounts' (id=5248045)
     - '&Bidder Registrations' (id=3)
     - '&New Account' (id=4)
     - '&Change Account' (id=5)
     - 'Account Contact Categories' (id=7)
     - 'Customer Sources' (id=8)
     - '&Market Groups' (id=9)
-  - '&Vehicles' (id=1180761)
+  - '&Vehicles' (id=1119357)
     - 'Description Compre&hensive' (id=11)
     - '&Description' (id=12)
     - '&Police Book' (id=13)
@@ -54,9 +38,9 @@ UIA MenuBar #1: name='Application'
     - '&Glasses Guide Valuation' (id=26)
     - '&Personal Property' (id=27)
     - 'Takata Recall' (id=28)
-  - 'Operations' (id=1651379973)
+  - 'Operations' (id=463969)
     - '&Buyers and Salespersons\tCtrl+B' (id=30)
-    - 'S&ites' (id=1553863787)
+    - 'S&ites' (id=201803)
       - '&New Delivery or Pickup Address' (id=32)
       - '&Change Delivery or Pickup Address' (id=33)
     - '&Transport Areas\tCtrl+T' (id=34)
@@ -64,28 +48,28 @@ UIA MenuBar #1: name='Application'
     - '&Lot Fee' (id=36) [DISABLED]
     - '&After Market Sales items' (id=38)
     - 'Branch Transfer' (id=39) [DISABLED]
-    - '&Glasses Code' (id=461114663)
+    - '&Glasses Code' (id=5836853)
       - 'Add New' (id=41)
       - 'Change' (id=42)
     - '&Extras Codes' (id=43)
     - '&Damage Codes' (id=44)
     - '&Handheld Test Notes' (id=45)
     - '&Inspection Rates Matrix' (id=46)
-  - 'Chart Of Accounts' (id=684982997)
+  - 'Chart Of Accounts' (id=12784427)
     - '&Add new Account' (id=48) [DISABLED]
     - '&Change Account' (id=49)
     - '&Ledger Sections' (id=50)
     - 'Transaction Type' (id=51)
   - 'E&xit' (id=53)
-- '&Daily Jobs' (id=2122977423)
-  - '&Pickup' (id=526455495)
+- '&Daily Jobs' (id=1250239)
+  - '&Pickup' (id=1381179)
     - '&Pickups\tCtrl+U' (id=56)
     - 'Pickup - &Comprehensive' (id=57)
     - 'Purchase Price Adjustment' (id=59)
     - 'Purchase Price GST Adjustment' (id=60)
     - 'Purchase Price Adjustment Import' (id=61)
     - '&Return to Vendor' (id=62)
-  - '&Sales' (id=699666599)
+  - '&Sales' (id=11144937)
     - '&Auction Sales' (id=64)
     - 'Auction Cashier' (id=65)
     - '&Customer Sales' (id=66)
@@ -97,17 +81,17 @@ UIA MenuBar #1: name='Application'
     - '&Invoice Re-charge Costs' (id=73)
     - '&After Market Sales' (id=74)
     - 'Adjust Invoice Date' (id=75)
-  - 'PPSR - WOVR' (id=595067951)
+  - 'PPSR - WOVR' (id=1381485)
     - '&New PPSR Batch' (id=77)
     - 'View PPSR Batch' (id=78)
     - '&Process REVS Reply' (id=79)
     - '&Manual Update PPSR \\ WOVR' (id=80)
-  - '&Receipts' (id=11277387)
+  - '&Receipts' (id=332871)
     - '&Receipts\tCtrl+R' (id=82)
     - 'Re&verse Receipt' (id=83)
     - '&Reverse G/L Receipt' (id=84)
     - 'Trust Banking Date' (id=85)
-  - '&Payments' (id=1166216909)
+  - '&Payments' (id=1250397)
     - '&Payments\tCtrl+P' (id=87)
     - '&Reverse Payment' (id=88)
     - '&Reverse G/L Payment' (id=89)
@@ -115,7 +99,7 @@ UIA MenuBar #1: name='Application'
     - '&Net to Vendor' (id=91)
     - '&Email Remittance Advices' (id=92)
     - 'Trust Auction Payments' (id=94)
-  - '&Journals' (id=6820049)
+  - '&Journals' (id=1905245)
     - '&Contras' (id=96)
     - '&Creditors Vehicles' (id=97)
     - '&Creditors Sundry' (id=98)
@@ -124,15 +108,15 @@ UIA MenuBar #1: name='Application'
     - '&Purchase' (id=101)
     - '&Sale' (id=102)
     - 'Write Arounds' (id=103)
-  - '&Catalogue' (id=413798709)
+  - '&Catalogue' (id=332869)
     - '&New Catalogue' (id=105)
     - '&Change Catalogue' (id=106)
     - 'Create tender of passed in vehicles' (id=107) [DISABLED]
-  - '&Auction' (id=76874205)
+  - '&Auction' (id=921327)
     - '&Run Auction' (id=109)
     - 'Submits' (id=110)
     - '&Batch Dealer Invoices' (id=111)
-  - '&Suppliers' (id=23138105)
+  - '&Suppliers' (id=1248977)
     - '&OnCosts' (id=113)
     - '&Suppliers Invoices' (id=114)
     - 'Suppliers &Invoices Import' (id=115)
@@ -140,16 +124,16 @@ UIA MenuBar #1: name='Application'
     - '&Change Purchase Order' (id=118)
   - '&Bank Reconciliation' (id=119)
   - 'Auto&Fleet' (id=126)
-  - '&Sales Leads' (id=42536715)
+  - '&Sales Leads' (id=462187)
     - '&Followups' (id=128)
     - '&New Lead' (id=129)
     - '&Car Buyers' (id=130)
   - '&New Repossessions' (id=131)
-  - '&VIC Roads' (id=54200889)
+  - '&VIC Roads' (id=1183079)
     - '&Acquisition Notices' (id=133)
     - 'New Plate Return Batch' (id=134)
     - 'Plate Refunds' (id=135)
-- '&Desks' (id=1429344267)
+- '&Desks' (id=2166113)
   - '&Transport' (id=147)
   - '&Rectification' (id=148)
   - '&Operations' (id=149)
@@ -160,12 +144,12 @@ UIA MenuBar #1: name='Application'
   - 'General Payment' (id=157)
   - 'Ledger &Balances' (id=158)
   - 'Sales Desk' (id=159)
-  - 'Marketing' (id=583799427)
+  - 'Marketing' (id=658779)
     - 'Marketing' (id=161)
     - 'Match a Catalogue to dealer profiles' (id=164)
   - '&Fixed Price Sales' (id=165)
-- '&Enquiry' (id=260641353)
-  - '&Account' (id=471796117)
+- '&Enquiry' (id=200025)
+  - '&Account' (id=1903959)
     - '&Name and Address' (id=168)
     - '&Manager' (id=169)
     - 'Postal Address' (id=170)
@@ -177,7 +161,7 @@ UIA MenuBar #1: name='Application'
     - '&Debtors' (id=177)
     - '&Creditors' (id=178)
     - '&Unapplied' (id=179)
-  - '&Motor Vehicle' (id=75240445)
+  - '&Motor Vehicle' (id=265557)
     - '&Summary' (id=181)
     - '&Description' (id=182)
     - '&Police Book' (id=183)
@@ -199,7 +183,7 @@ UIA MenuBar #1: name='Application'
   - 'Vehicles in &Stock' (id=200)
   - 'Stock &Enquiry' (id=201)
   - '&Vehicle Sale Prices' (id=202)
-  - 'General &Ledger' (id=294588587)
+  - 'General &Ledger' (id=1379667)
     - '&Payments' (id=204)
     - '&Receipts' (id=205)
     - '&Transactions' (id=206)
@@ -208,11 +192,11 @@ UIA MenuBar #1: name='Application'
   - 'Rectification &Progress' (id=209)
   - '&Purchase Order' (id=210)
   - '&Suppliers Invoice' (id=211)
-- '&Reports' (id=-1888546153)
+- '&Reports' (id=331087)
   - '&Print Reports' (id=213)
   - 'Financial Reports' (id=214)
   - 'Stock Reports' (id=215)
-  - 'Fleet/&Consignment' (id=25822337)
+  - 'Fleet/&Consignment' (id=200013)
     - 'Pre-Auction' (id=217)
     - 'Post-Auction' (id=218)
     - 'Payment Advice' (id=219)
@@ -223,7 +207,7 @@ UIA MenuBar #1: name='Application'
   - 'Print &Gate Pass' (id=224) [DISABLED]
   - '&Re-print Gate Passes' (id=225)
   - 'Print &Statutory Reports' (id=226)
-- '&Special Jobs' (id=105317839)
+- '&Special Jobs' (id=200011)
   - 'Printer Set&up...' (id=232)
   - '&Adhoc Query' (id=233) [DISABLED]
   - '&Email Progress' (id=234)
@@ -231,11 +215,11 @@ UIA MenuBar #1: name='Application'
   - 'Vehicle Trust Ledger Status' (id=236)
   - 'Category Settings' (id=237)
   - '&Create Stocktake List' (id=238)
-  - '&Report Maintenance' (id=295834457)
+  - '&Report Maintenance' (id=265539)
     - '&New Report Definition' (id=240)
     - '&Change Report Definition' (id=241)
     - '&Change Report Security Group' (id=242)
-  - '&Options' (id=1151734563)
+  - '&Options' (id=265527)
     - '&CarsPlus Control' (id=246)
     - '&Automatic Oncost - Sales' (id=247)
     - '&Background Image' (id=249)
@@ -243,447 +227,229 @@ UIA MenuBar #1: name='Application'
   - '&De-activate Account' (id=251)
   - '&Change Account Code' (id=252)
   - 'Change &Password Details' (id=253)
-  - '&Users' (id=1313935441)
+  - '&Users' (id=920885)
     - '&Add New User' (id=255)
     - 'Change &User' (id=256)
     - '&Delete User' (id=257)
     - 'Current User &Settings' (id=258)
-- '&View' (id=2559003)
+- '&View' (id=1576223)
   - '&Session Info' (id=265)
   - '&Toolbar' (id=267)
   - 'Status &Bar' (id=268)
-- '&Window' (id=2296873)
+- '&Window' (id=2166035)
   - '&Cascade' (id=270)
   - 'Tile &Horizontal' (id=271)
   - 'Tile &Vertical' (id=272)
   - '&Arrange Icons' (id=273)
-- '&Help' (id=4394045)
+  - '&1 Alter Payment Status - Select' (id=32768)
+- '&Help' (id=134335)
   - '&Help Desk' (id=275)
   - '&Current Release Notes' (id=276)
   - '&About CarsPlus...' (id=278)
 
 --------------------------------------------------------------------------------
-2. ACTIVE TABS / TAB STRIPS
+2. FAST WIN32 UI TREE (Active Windows & Controls)
 --------------------------------------------------------------------------------
-(No active tab controls currently visible.)
+ThunderRT6MDIForm 'CarsPlus - Valley Motor Auctions Pty Ltd - v3.43.1' [rect=(-8, -8, 1928, 1048)]
+├── ToolbarWndClass [x=8, y=51, 1920x28]
+│   └── ToolbarWindow32 [x=8, y=53, 1920x26]
+├── ToolbarWindow32 [x=8, y=53, 1920x26]
+├── MDIClient (cid=3244) [x=8, y=79, 1920x949]
+│   ├── ThunderRT6FormDC 'Alter Payment Status - Select' (cid=32768) [x=620, y=376, 696x354]
+│   │   ├── ThunderRT6CommandButton (cid=1) [x=16, y=319, 35x25]
+│   │   ├── ThunderRT6Frame 'Update status' (cid=2) [x=286, y=136, 398x170]
+│   │   │   ├── ThunderRT6TextBox (cid=3) [x=558, y=160, 113x21]
+│   │   │   ├── ThunderRT6CommandButton 'Update' (cid=4) [x=412, y=261, 91x21]
+│   │   │   ├── ComboBox 'YES' [x=413, y=160, 85x21]
+│   │   │   ├── ComboBox 'YES' [x=413, y=186, 85x21]
+│   │   │   ├── ComboBox 'NO' [x=413, y=211, 85x21]
+│   │   │   └── ComboBox 'CLEARED' [x=413, y=235, 152x21]
+│   │   ├── ThunderRT6TextBox (cid=3) [x=558, y=160, 113x21]
+│   │   ├── ThunderRT6CommandButton 'Update' (cid=4) [x=412, y=261, 91x21]
+│   │   ├── ComboBox 'YES' [x=413, y=160, 85x21]
+│   │   ├── ComboBox 'YES' [x=413, y=186, 85x21]
+│   │   ├── ComboBox 'NO' [x=413, y=211, 85x21]
+│   │   ├── ComboBox 'CLEARED' [x=413, y=235, 152x21]
+│   │   ├── ThunderRT6Frame 'Customer' (cid=5) [x=13, y=229, 269x77]
+│   │   ├── ThunderRT6Frame 'Vendor' (cid=6) [x=13, y=136, 269x86]
+│   │   ├── ThunderRT6Frame (cid=7) [x=12, y=30, 547x53]
+│   │   │   ├── AfxOleControl42 '0' [x=21, y=57, 94x19]
+│   │   │   ├── AfxOleControl42 [x=164, y=57, 137x19]
+│   │   │   └── AfxOleControl42 [x=342, y=56, 144x19]
+│   │   ├── AfxOleControl42 '0' [x=21, y=57, 94x19]
+│   │   ├── AfxOleControl42 [x=164, y=57, 137x19]
+│   │   ├── AfxOleControl42 [x=342, y=56, 144x19]
+│   │   ├── ThunderRT6CommandButton '&Cancel' (cid=8) [x=619, y=320, 65x24]
+│   │   ├── ThunderRT6CommandButton '&OK' (cid=9) [x=529, y=320, 65x24]
+│   │   ├── ComboBox [x=123, y=111, 201x21]
+│   │   ├── Edit (cid=1001) [x=126, y=114, 178x15]
+│   │   └── AfxOleControl42 [x=395, y=111, 161x21]
+│   ├── ThunderRT6CommandButton (cid=1) [x=636, y=695, 35x25]
+│   ├── ThunderRT6Frame 'Update status' (cid=2) [x=906, y=512, 398x170]
+│   │   ├── ThunderRT6TextBox (cid=3) [x=1178, y=536, 113x21]
+│   │   ├── ThunderRT6CommandButton 'Update' (cid=4) [x=1032, y=637, 91x21]
+│   │   ├── ComboBox 'YES' [x=1033, y=536, 85x21]
+│   │   ├── ComboBox 'YES' [x=1033, y=562, 85x21]
+│   │   ├── ComboBox 'NO' [x=1033, y=587, 85x21]
+│   │   └── ComboBox 'CLEARED' [x=1033, y=611, 152x21]
+│   ├── ThunderRT6TextBox (cid=3) [x=1178, y=536, 113x21]
+│   ├── ThunderRT6CommandButton 'Update' (cid=4) [x=1032, y=637, 91x21]
+│   ├── ComboBox 'YES' [x=1033, y=536, 85x21]
+│   ├── ComboBox 'YES' [x=1033, y=562, 85x21]
+│   ├── ComboBox 'NO' [x=1033, y=587, 85x21]
+│   ├── ComboBox 'CLEARED' [x=1033, y=611, 152x21]
+│   ├── ThunderRT6Frame 'Customer' (cid=5) [x=633, y=605, 269x77]
+│   ├── ThunderRT6Frame 'Vendor' (cid=6) [x=633, y=512, 269x86]
+│   ├── ThunderRT6Frame (cid=7) [x=632, y=406, 547x53]
+│   │   ├── AfxOleControl42 '0' [x=641, y=433, 94x19]
+│   │   ├── AfxOleControl42 [x=784, y=433, 137x19]
+│   │   └── AfxOleControl42 [x=962, y=432, 144x19]
+│   ├── AfxOleControl42 '0' [x=641, y=433, 94x19]
+│   ├── AfxOleControl42 [x=784, y=433, 137x19]
+│   ├── AfxOleControl42 [x=962, y=432, 144x19]
+│   ├── ThunderRT6CommandButton '&Cancel' (cid=8) [x=1239, y=696, 65x24]
+│   ├── ThunderRT6CommandButton '&OK' (cid=9) [x=1149, y=696, 65x24]
+│   ├── ComboBox [x=743, y=487, 201x21]
+│   ├── Edit (cid=1001) [x=746, y=490, 178x15]
+│   └── AfxOleControl42 [x=1015, y=487, 161x21]
+├── ThunderRT6FormDC 'Alter Payment Status - Select' (cid=32768) [x=620, y=376, 696x354]
+│   ├── ThunderRT6CommandButton (cid=1) [x=16, y=319, 35x25]
+│   ├── ThunderRT6Frame 'Update status' (cid=2) [x=286, y=136, 398x170]
+│   │   ├── ThunderRT6TextBox (cid=3) [x=558, y=160, 113x21]
+│   │   ├── ThunderRT6CommandButton 'Update' (cid=4) [x=412, y=261, 91x21]
+│   │   ├── ComboBox 'YES' [x=413, y=160, 85x21]
+│   │   ├── ComboBox 'YES' [x=413, y=186, 85x21]
+│   │   ├── ComboBox 'NO' [x=413, y=211, 85x21]
+│   │   └── ComboBox 'CLEARED' [x=413, y=235, 152x21]
+│   ├── ThunderRT6TextBox (cid=3) [x=558, y=160, 113x21]
+│   ├── ThunderRT6CommandButton 'Update' (cid=4) [x=412, y=261, 91x21]
+│   ├── ComboBox 'YES' [x=413, y=160, 85x21]
+│   ├── ComboBox 'YES' [x=413, y=186, 85x21]
+│   ├── ComboBox 'NO' [x=413, y=211, 85x21]
+│   ├── ComboBox 'CLEARED' [x=413, y=235, 152x21]
+│   ├── ThunderRT6Frame 'Customer' (cid=5) [x=13, y=229, 269x77]
+│   ├── ThunderRT6Frame 'Vendor' (cid=6) [x=13, y=136, 269x86]
+│   ├── ThunderRT6Frame (cid=7) [x=12, y=30, 547x53]
+│   │   ├── AfxOleControl42 '0' [x=21, y=57, 94x19]
+│   │   ├── AfxOleControl42 [x=164, y=57, 137x19]
+│   │   └── AfxOleControl42 [x=342, y=56, 144x19]
+│   ├── AfxOleControl42 '0' [x=21, y=57, 94x19]
+│   ├── AfxOleControl42 [x=164, y=57, 137x19]
+│   ├── AfxOleControl42 [x=342, y=56, 144x19]
+│   ├── ThunderRT6CommandButton '&Cancel' (cid=8) [x=619, y=320, 65x24]
+│   ├── ThunderRT6CommandButton '&OK' (cid=9) [x=529, y=320, 65x24]
+│   ├── ComboBox [x=123, y=111, 201x21]
+│   ├── Edit (cid=1001) [x=126, y=114, 178x15]
+│   └── AfxOleControl42 [x=395, y=111, 161x21]
+├── ThunderRT6CommandButton (cid=1) [x=636, y=695, 35x25]
+├── ThunderRT6Frame 'Update status' (cid=2) [x=906, y=512, 398x170]
+│   ├── ThunderRT6TextBox (cid=3) [x=1178, y=536, 113x21]
+│   ├── ThunderRT6CommandButton 'Update' (cid=4) [x=1032, y=637, 91x21]
+│   ├── ComboBox 'YES' [x=1033, y=536, 85x21]
+│   ├── ComboBox 'YES' [x=1033, y=562, 85x21]
+│   ├── ComboBox 'NO' [x=1033, y=587, 85x21]
+│   └── ComboBox 'CLEARED' [x=1033, y=611, 152x21]
+├── ThunderRT6TextBox (cid=3) [x=1178, y=536, 113x21]
+├── ThunderRT6CommandButton 'Update' (cid=4) [x=1032, y=637, 91x21]
+├── ComboBox 'YES' [x=1033, y=536, 85x21]
+├── ComboBox 'YES' [x=1033, y=562, 85x21]
+├── ComboBox 'NO' [x=1033, y=587, 85x21]
+├── ComboBox 'CLEARED' [x=1033, y=611, 152x21]
+├── ThunderRT6Frame 'Customer' (cid=5) [x=633, y=605, 269x77]
+├── ThunderRT6Frame 'Vendor' (cid=6) [x=633, y=512, 269x86]
+├── ThunderRT6Frame (cid=7) [x=632, y=406, 547x53]
+│   ├── AfxOleControl42 '0' [x=641, y=433, 94x19]
+│   ├── AfxOleControl42 [x=784, y=433, 137x19]
+│   └── AfxOleControl42 [x=962, y=432, 144x19]
+├── AfxOleControl42 '0' [x=641, y=433, 94x19]
+├── AfxOleControl42 [x=784, y=433, 137x19]
+├── AfxOleControl42 [x=962, y=432, 144x19]
+├── ThunderRT6CommandButton '&Cancel' (cid=8) [x=1239, y=696, 65x24]
+├── ThunderRT6CommandButton '&OK' (cid=9) [x=1149, y=696, 65x24]
+├── ComboBox [x=743, y=487, 201x21]
+├── Edit (cid=1001) [x=746, y=490, 178x15]
+├── AfxOleControl42 [x=1015, y=487, 161x21]
+└── StatusBarWndClass [x=8, y=1028, 1920x20]
 
 --------------------------------------------------------------------------------
-3. VISIBLE MDI CHILD FORMS & MODAL WINDOWS (sorted by y, x)
+3. VISIBLE MDI CHILD FORMS, TABS & MODAL DIALOGS (sorted by y, x)
 --------------------------------------------------------------------------------
 
-[Main Window Controls] title='CarsPlus - Valley Motor Auctions Pty Ltd - v3.43.1' class='ThunderRT6MDIForm' rect=(-8, -8, 1928, 1048)
-  (y=   3, x=  24, 1904x28 ) [TitleBar    ] cls=''                         cid=       auto_id=''           en=True  name=''
-  (y=   8, x=   8,   22x22 ) [MenuBar     ] cls=''                         cid=       auto_id='MenuBar'    en=True  name='System'
-  (y=   8, x=   8,   22x22 ) [MenuItem    ] cls=''                         cid=       auto_id=''           en=True  name='System'
-  (y=  16, x=1787,   47x14 ) [Button      ] cls=''                         cid=       auto_id=''           en=True  name='Minimize'
-  (y=  16, x=1834,   46x14 ) [Button      ] cls=''                         cid=       auto_id=''           en=True  name='Restore'
-  (y=  16, x=1880,   56x14 ) [Button      ] cls=''                         cid=       auto_id=''           en=True  name='Close'
-  (y=  31, x=   8, 1920x19 ) [MenuBar     ] cls=''                         cid=       auto_id='MenuBar'    en=True  name='Application'
-  (y=  31, x=   8,   32x19 ) [MenuItem    ] cls=''                         cid=       auto_id=''           en=True  name='File'
-  (y=  31, x=  40,   66x19 ) [MenuItem    ] cls=''                         cid=       auto_id=''           en=True  name='Daily Jobs'
-  (y=  31, x= 106,   44x19 ) [MenuItem    ] cls=''                         cid=       auto_id=''           en=True  name='Desks'
-  (y=  31, x= 150,   54x19 ) [MenuItem    ] cls=''                         cid=       auto_id=''           en=True  name='Enquiry'
-  (y=  31, x= 204,   54x19 ) [MenuItem    ] cls=''                         cid=       auto_id=''           en=True  name='Reports'
-  (y=  31, x= 258,   77x19 ) [MenuItem    ] cls=''                         cid=       auto_id=''           en=True  name='Special Jobs'
-  (y=  31, x= 335,   39x19 ) [MenuItem    ] cls=''                         cid=       auto_id=''           en=True  name='View'
-  (y=  31, x= 374,   58x19 ) [MenuItem    ] cls=''                         cid=       auto_id=''           en=True  name='Window'
-  (y=  31, x= 432,   39x19 ) [MenuItem    ] cls=''                         cid=       auto_id=''           en=True  name='Help'
-  (y=  51, x=   8, 1920x28 ) [Pane        ] cls='ToolbarWndClass'          cid=0      auto_id=''           en=True  name=''
-  (y=  53, x=   8, 1920x26 ) [ToolBar     ] cls='ToolbarWindow32'          cid=0      auto_id=''           en=True  name=''
-  (y=  53, x=  16,   23x22 ) [Button      ] cls=''                         cid=       auto_id=''           en=True  name='Print Reports'
-  (y=  53, x=  39,   23x22 ) [Button      ] cls=''                         cid=       auto_id=''           en=True  name='Print Current Form'
-  (y=  53, x=  70,   23x22 ) [Button      ] cls=''                         cid=       auto_id=''           en=True  name='Cut'
-  (y=  53, x=  93,   23x22 ) [Button      ] cls=''                         cid=       auto_id=''           en=True  name='Copy'
-  (y=  53, x= 116,   23x22 ) [Button      ] cls=''                         cid=       auto_id=''           en=True  name='Paste'
-  (y=  53, x= 139,   23x22 ) [Button      ] cls=''                         cid=       auto_id=''           en=True  name='Undo'
-  (y=  53, x= 170,   23x22 ) [Button      ] cls=''                         cid=       auto_id=''           en=True  name='Find (F2)'
-  (y=  53, x= 193,   23x22 ) [Button      ] cls=''                         cid=       auto_id=''           en=True  name='Related Tasks (F12)'
-  (y=  53, x= 224,   23x22 ) [Button      ] cls=''                         cid=       auto_id=''           en=True  name='Sort Ascending (F5)'
-  (y=  53, x= 247,   23x22 ) [Button      ] cls=''                         cid=       auto_id=''           en=True  name='Sort Descending (F6)'
-  (y=  53, x= 278,   23x22 ) [Button      ] cls=''                         cid=       auto_id=''           en=True  name='Redbook (F9)'
-  (y=  53, x= 309,   23x22 ) [Button      ] cls=''                         cid=       auto_id=''           en=True  name='Send Vehicles to Internet'
-  (y=  53, x= 348,   23x22 ) [Button      ] cls=''                         cid=       auto_id=''           en=True  name='Vehicle Summary'
-  (y=  53, x= 371,   23x22 ) [Button      ] cls=''                         cid=       auto_id=''           en=True  name='Description Comprehensive'
-  (y=  53, x= 402,   23x22 ) [Button      ] cls=''                         cid=       auto_id=''           en=True  name='Account Enquiry'
-  (y=  53, x= 425,   23x22 ) [Button      ] cls=''                         cid=       auto_id=''           en=True  name='Vehicle Tracking'
-  (y=  79, x=   8, 1920x949) [Pane        ] cls='MDIClient'                cid=3244   auto_id='3244'       en=True  name='Workspace'
-  (y=1028, x=   8, 1920x20 ) [StatusBar   ] cls='StatusBarWndClass'        cid=0      auto_id=''           en=True  name=''
-  (y=1030, x=   8, 1503x18 ) [Text        ] cls=''                         cid=       auto_id=''           en=True  name=''
-  (y=1030, x=1513,   95x18 ) [Text        ] cls=''                         cid=       auto_id=''           en=True  name=''
-  (y=1030, x=1610,   95x18 ) [Text        ] cls=''                         cid=       auto_id=''           en=True  name=''
-  (y=1030, x=1707,   66x18 ) [Text        ] cls=''                         cid=       auto_id=''           en=True  name=''
-  (y=1030, x=1775,   66x18 ) [Text        ] cls=''                         cid=       auto_id=''           en=True  name=''
-  (y=1030, x=1843,   66x18 ) [Text        ] cls=''                         cid=       auto_id=''           en=True  name=''
-  (y=1030, x=1912,   16x18 ) [Text        ] cls=''                         cid=       auto_id=''           en=True  name=''
+[MDI Child Form] title='Alter Payment Status - Select' class='ThunderRT6FormDC' handle=0x140196 rect=(612, 368, 1308, 722)
+  (y=  30, x=  12,  547x53 ) cls='ThunderRT6Frame'            cid=7      en=True  hwnd=0x1610b2   text=''
+  (y=  56, x= 342,  144x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xb00fe    text=''
+  (y=  57, x=  21,   94x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0x190ef8   text='0'
+  (y=  57, x= 164,  137x19 ) cls='AfxOleControl42'            cid=0      en=True  hwnd=0xd1098    text=''
+  (y= 111, x= 123,  201x21 ) cls='ComboBox'                   cid=0      en=False hwnd=0x801ce    text=''
+  (y= 111, x= 395,  161x21 ) cls='AfxOleControl42'            cid=0      en=False hwnd=0x130296   text=''
+  (y= 114, x= 126,  178x15 ) cls='Edit'                       cid=1001   en=False hwnd=0x90104    text=''
+  (y= 136, x=  13,  269x86 ) cls='ThunderRT6Frame'            cid=6      en=False hwnd=0x111022   text='Vendor'
+  (y= 136, x= 286,  398x170) cls='ThunderRT6Frame'            cid=2      en=False hwnd=0x811fc    text='Update status'
+  (y= 160, x= 413,   85x21 ) cls='ComboBox'                   cid=0      en=False hwnd=0x71206    text='YES'
+  (y= 160, x= 558,  113x21 ) cls='ThunderRT6TextBox'          cid=3      en=False hwnd=0x160192   text=''
+  (y= 186, x= 413,   85x21 ) cls='ComboBox'                   cid=0      en=False hwnd=0x711fe    text='YES'
+  (y= 211, x= 413,   85x21 ) cls='ComboBox'                   cid=0      en=False hwnd=0xe0090    text='NO'
+  (y= 229, x=  13,  269x77 ) cls='ThunderRT6Frame'            cid=5      en=False hwnd=0x120e08   text='Customer'
+  (y= 235, x= 413,  152x21 ) cls='ComboBox'                   cid=0      en=False hwnd=0x611dc    text='CLEARED'
+  (y= 261, x= 412,   91x21 ) cls='ThunderRT6CommandButton'    cid=4      en=False hwnd=0x140f30   text='Update'
+  (y= 319, x=  16,   35x25 ) cls='ThunderRT6CommandButton'    cid=1      en=False hwnd=0xc1214    text=''
+  (y= 320, x= 529,   65x24 ) cls='ThunderRT6CommandButton'    cid=9      en=True  hwnd=0x7123c    text='&OK'
+  (y= 320, x= 619,   65x24 ) cls='ThunderRT6CommandButton'    cid=8      en=True  hwnd=0xb00fc    text='&Cancel'
+
+[Modal / Secondary Window] title='CarsPlus' class='ThunderRT6Main' handle=0x413f4 rect=(960, 540, 960, 540)
+  (No visible child controls found.)
 
 --------------------------------------------------------------------------------
-4. FULL UIA CONTROL TREE (print_control_identifiers, depth=None)
+4. BOUNDED UIA CONTROL TREE (depth=4, max_nodes=350)
 --------------------------------------------------------------------------------
-Control Identifiers:
-
-Dialog - 'CarsPlus - Valley Motor Auctions Pty Ltd - v3.43.1'    (L-8, T-8, R1928, B1048)
-['CarsPlus - Valley Motor Auctions Pty Ltd - v3.43.1Dialog', 'CarsPlus - Valley Motor Auctions Pty Ltd - v3.43.1', 'Dialog', 'Dialog0', 'Dialog1']
-child_window(title="CarsPlus - Valley Motor Auctions Pty Ltd - v3.43.1", control_type="Window")
-   | 
-   | Pane - ''    (L0, T43, R1920, B71)
-   | ['Pane', 'Pane0', 'Pane1']
-   |    | 
-   |    | Toolbar - ''    (L0, T45, R1920, B71)
-   |    | ['ToolbarDescription Comprehensive', 'Toolbar', 'ToolbarPrint Current Form', 'ToolbarUndo', 'ToolbarVehicle Tracking', 'ToolbarSort Descending (F6)', 'ToolbarSort Ascending (F5)', 'ToolbarVehicle Summary', 'ToolbarAccount Enquiry', 'ToolbarCopy', 'ToolbarSend Vehicles to Internet', 'ToolbarRelated Tasks (F12)', 'ToolbarCut', 'ToolbarFind (F2)', 'ToolbarPaste', 'ToolbarRedbook (F9)']
-   |    |    | 
-   |    |    | Button - 'Print Reports'    (L8, T45, R31, B67)
-   |    |    | ['Print ReportsButton', 'Print Reports', 'Button', 'Button0', 'Button1']
-   |    |    | child_window(title="Print Reports", control_type="Button")
-   |    |    | 
-   |    |    | Button - 'Print Current Form'    (L31, T45, R54, B67)
-   |    |    | ['Print Current Form', 'Button2', 'Print Current FormButton']
-   |    |    | child_window(title="Print Current Form", control_type="Button")
-   |    |    | 
-   |    |    | Button - 'Cut'    (L62, T45, R85, B67)
-   |    |    | ['Cut', 'Button3', 'CutButton']
-   |    |    | child_window(title="Cut", control_type="Button")
-   |    |    | 
-   |    |    | Button - 'Copy'    (L85, T45, R108, B67)
-   |    |    | ['Copy', 'CopyButton', 'Button4']
-   |    |    | child_window(title="Copy", control_type="Button")
-   |    |    | 
-   |    |    | Button - 'Paste'    (L108, T45, R131, B67)
-   |    |    | ['PasteButton', 'Button5', 'Paste']
-   |    |    | child_window(title="Paste", control_type="Button")
-   |    |    | 
-   |    |    | Button - 'Undo'    (L131, T45, R154, B67)
-   |    |    | ['Button6', 'Undo', 'UndoButton']
-   |    |    | child_window(title="Undo", control_type="Button")
-   |    |    | 
-   |    |    | Button - 'Find (F2)'    (L162, T45, R185, B67)
-   |    |    | ['Find (F2)Button', 'Button7', 'Find (F2)']
-   |    |    | child_window(title="Find (F2)", control_type="Button")
-   |    |    | 
-   |    |    | Button - 'Related Tasks (F12)'    (L185, T45, R208, B67)
-   |    |    | ['Button8', 'Related Tasks (F12)', 'Related Tasks (F12)Button']
-   |    |    | child_window(title="Related Tasks (F12)", control_type="Button")
-   |    |    | 
-   |    |    | Button - 'Sort Ascending (F5)'    (L216, T45, R239, B67)
-   |    |    | ['Sort Ascending (F5)', 'Sort Ascending (F5)Button', 'Button9']
-   |    |    | child_window(title="Sort Ascending (F5)", control_type="Button")
-   |    |    | 
-   |    |    | Button - 'Sort Descending (F6)'    (L239, T45, R262, B67)
-   |    |    | ['Sort Descending (F6)Button', 'Button10', 'Sort Descending (F6)']
-   |    |    | child_window(title="Sort Descending (F6)", control_type="Button")
-   |    |    | 
-   |    |    | Button - 'Redbook (F9)'    (L270, T45, R293, B67)
-   |    |    | ['Redbook (F9)', 'Button11', 'Redbook (F9)Button']
-   |    |    | child_window(title="Redbook (F9)", control_type="Button")
-   |    |    | 
-   |    |    | Button - 'Send Vehicles to Internet'    (L301, T45, R324, B67)
-   |    |    | ['Send Vehicles to Internet', 'Button12', 'Send Vehicles to InternetButton']
-   |    |    | child_window(title="Send Vehicles to Internet", control_type="Button")
-   |    |    | 
-   |    |    | Button - 'Vehicle Summary'    (L340, T45, R363, B67)
-   |    |    | ['Vehicle Summary', 'Button13', 'Vehicle SummaryButton']
-   |    |    | child_window(title="Vehicle Summary", control_type="Button")
-   |    |    | 
-   |    |    | Button - 'Description Comprehensive'    (L363, T45, R386, B67)
-   |    |    | ['Description ComprehensiveButton', 'Button14', 'Description Comprehensive']
-   |    |    | child_window(title="Description Comprehensive", control_type="Button")
-   |    |    | 
-   |    |    | Button - 'Account Enquiry'    (L394, T45, R417, B67)
-   |    |    | ['Button15', 'Account Enquiry', 'Account EnquiryButton']
-   |    |    | child_window(title="Account Enquiry", control_type="Button")
-   |    |    | 
-   |    |    | Button - 'Vehicle Tracking'    (L417, T45, R440, B67)
-   |    |    | ['Vehicle TrackingButton', 'Button16', 'Vehicle Tracking']
-   |    |    | child_window(title="Vehicle Tracking", control_type="Button")
-   | 
-   | Pane - 'Workspace'    (L0, T71, R1920, B1020)
-   | ['Workspace', 'WorkspacePane', 'Pane2']
-   | child_window(title="Workspace", auto_id="3244", control_type="Pane")
-   |    | 
-   |    | Dialog - 'Pickups'    (L560, T346, R1360, B746)
-   |    | ['Dialog2', 'Pickups', 'PickupsDialog']
-   |    | child_window(title="Pickups", auto_id="32768", control_type="Window")
-   |    |    | 
-   |    |    | Pane - ''    (L569, T449, R1361, B712)
-   |    |    | ['Pane3']
-   |    |    |    | 
-   |    |    |    | Edit - ''    (L676, T579, R1180, B626)
-   |    |    |    | ['Edit', 'Edit0', 'Edit1']
-   |    |    |    | child_window(auto_id="2", control_type="Edit")
-   |    |    |    |    | 
-   |    |    |    |    | ScrollBar - 'Vertical'    (L1161, T581, R1178, B624)
-   |    |    |    |    | ['ScrollBar', 'VerticalScrollBar', 'Vertical', 'ScrollBar0', 'ScrollBar1']
-   |    |    |    |    | child_window(title="Vertical", auto_id="NonClientVerticalScrollBar", control_type="ScrollBar")
-   |    |    |    |    |    | 
-   |    |    |    |    |    | Button - 'Line up'    (L1161, T581, R1178, B598)
-   |    |    |    |    |    | ['Line upButton', 'Line up', 'Button17']
-   |    |    |    |    |    | child_window(title="Line up", auto_id="UpButton", control_type="Button")
-   |    |    |    |    |    | 
-   |    |    |    |    |    | Button - 'Line down'    (L1161, T607, R1178, B624)
-   |    |    |    |    |    | ['Line downButton', 'Button18', 'Line down']
-   |    |    |    |    |    | child_window(title="Line down", auto_id="DownButton", control_type="Button")
-   |    |    |    | 
-   |    |    |    | ComboBox - ''    (L676, T475, R825, B496)
-   |    |    |    | ['ComboBoxGitHub Desktop', 'ComboBoxTaskbar', 'ComboBoxCarsplus-Vehicle-PIckups', 'ComboBoxCommand Prompt', 'ComboBoxCommand Prompt - .\\.venv\\Scripts\\python.exe  inspect_carsplus_uia.py --output carsplus_ui_map.txt', 'ComboBoxCOST 26 27 - Excel', 'ComboBoxProgram Manager', 'ComboBoxPICK UP PPSR ALTER PAYMEN...', 'ComboBoxCarsPlus - Valley Motor Auctions Pty Ltd - v3.43.1', 'ComboBoxTrain Bot CarsPlus - Google Gemini - Google Chrome', 'ComboBoxSpotify Premium', 'ComboBoxUsed Vehicle Invoice - 968240.PDF and 11 more pages - Work - Microsoft\u200b Edge', 'ComboBox', 'ComboBoxGitHub Desktop0', 'ComboBoxGitHub Desktop1', 'ComboBoxTaskbar0', 'ComboBoxTaskbar1', 'ComboBoxCarsplus-Vehicle-PIckups0', 'ComboBoxCarsplus-Vehicle-PIckups1', 'ComboBoxCommand Prompt0', 'ComboBoxCommand Prompt1', 'ComboBoxCommand Prompt - .\\.venv\\Scripts\\python.exe  inspect_carsplus_uia.py --output carsplus_ui_map.txt0', 'ComboBoxCommand Prompt - .\\.venv\\Scripts\\python.exe  inspect_carsplus_uia.py --output carsplus_ui_map.txt1', 'ComboBoxCOST 26 27 - Excel0', 'ComboBoxCOST 26 27 - Excel1', 'ComboBoxProgram Manager0', 'ComboBoxProgram Manager1', 'ComboBoxPICK UP PPSR ALTER PAYMEN...0', 'ComboBoxPICK UP PPSR ALTER PAYMEN...1', 'ComboBoxCarsPlus - Valley Motor Auctions Pty Ltd - v3.43.10', 'ComboBoxCarsPlus - Valley Motor Auctions Pty Ltd - v3.43.11', 'ComboBoxTrain Bot CarsPlus - Google Gemini - Google Chrome0', 'ComboBoxTrain Bot CarsPlus - Google Gemini - Google Chrome1', 'ComboBoxSpotify Premium0', 'ComboBoxSpotify Premium1', 'ComboBoxUsed Vehicle Invoice - 968240.PDF and 11 more pages - Work - Microsoft\u200b Edge0', 'ComboBoxUsed Vehicle Invoice - 968240.PDF and 11 more pages - Work - Microsoft\u200b Edge1', 'ComboBox0', 'ComboBox1']
-   |    |    |    |    | 
-   |    |    |    |    | Edit - ''    (L679, T478, R805, B493)
-   |    |    |    |    | ['Edit2']
-   |    |    |    |    | child_window(auto_id="1001", control_type="Edit")
-   |    |    |    |    | 
-   |    |    |    |    | Button - 'Open'    (L806, T477, R823, B494)
-   |    |    |    |    | ['Button19', 'OpenButton', 'Open', 'OpenButton0', 'OpenButton1', 'Open0', 'Open1']
-   |    |    |    |    | child_window(title="Open", auto_id="DropDown", control_type="Button")
-   |    |    |    | 
-   |    |    |    | Pane - ''    (L951, T475, R1180, B494)
-   |    |    |    | ['Pane4']
-   |    |    |    | 
-   |    |    |    | Pane - ''    (L951, T496, R1180, B515)
-   |    |    |    | ['Pane5']
-   |    |    |    | 
-   |    |    |    | Pane - ''    (L951, T517, R1180, B536)
-   |    |    |    | ['Pane6']
-   |    |    |    | 
-   |    |    |    | Pane - ''    (L951, T538, R1180, B557)
-   |    |    |    | ['Pane7']
-   |    |    |    | 
-   |    |    |    | Pane - ''    (L951, T558, R1031, B577)
-   |    |    |    | ['Pane8']
-   |    |    |    | 
-   |    |    |    | Pane - ''    (L1100, T558, R1180, B577)
-   |    |    |    | ['Pane9']
-   |    |    |    | 
-   |    |    |    | Pane - ''    (L676, T534, R825, B553)
-   |    |    |    | ['Pane10']
-   |    |    |    | 
-   |    |    |    | Pane - ''    (L676, T558, R825, B577)
-   |    |    |    | ['Pane11']
-   |    |    |    | 
-   |    |    |    | Pane - ''    (L-4431, T473, R-3649, B680)
-   |    |    |    | ['Pane12']
-   |    |    |    | child_window(auto_id="1", control_type="Pane")
-   |    |    |    |    | 
-   |    |    |    |    | ScrollBar - ''    (L-4429, T661, R-3651, B678)
-   |    |    |    |    | ['ScrollBar2']
-   |    |    |    |    | child_window(auto_id="52505", control_type="ScrollBar")
-   |    |    |    |    |    | 
-   |    |    |    |    |    | Button - 'Column left'    (L-4429, T661, R-4412, B678)
-   |    |    |    |    |    | ['Column left', 'Column leftButton', 'Button20']
-   |    |    |    |    |    | child_window(title="Column left", auto_id="UpButton", control_type="Button")
-   |    |    |    |    |    | 
-   |    |    |    |    |    | Thumb - 'Position'    (L-4412, T661, R-4329, B678)
-   |    |    |    |    |    | ['Thumb', 'Position', 'PositionThumb']
-   |    |    |    |    |    | child_window(title="Position", auto_id="ScrollbarThumb", control_type="Thumb")
-   |    |    |    |    |    | 
-   |    |    |    |    |    | Button - 'Page right'    (L-4329, T661, R-3668, B678)
-   |    |    |    |    |    | ['Page right', 'Button21', 'Page rightButton']
-   |    |    |    |    |    | child_window(title="Page right", auto_id="DownPageButton", control_type="Button")
-   |    |    |    |    |    | 
-   |    |    |    |    |    | Button - 'Column right'    (L-3668, T661, R-3651, B678)
-   |    |    |    |    |    | ['Column right', 'Button22', 'Column rightButton']
-   |    |    |    |    |    | child_window(title="Column right", auto_id="DownButton", control_type="Button")
-   |    |    |    |    | 
-   |    |    |    |    | Edit - ''    (L-4390, T504, R-4337, B518)
-   |    |    |    |    | ['Edit3']
-   |    |    |    |    | child_window(auto_id="12759", control_type="Edit")
-   |    |    |    | 
-   |    |    |    | Pane - ''    (L676, T510, R825, B529)
-   |    |    |    | ['Pane13']
-   |    |    | 
-   |    |    | Button - 'Cancel'    (L1170, T717, R1235, B741)
-   |    |    | ['CancelButton', 'Button23', 'Cancel']
-   |    |    | child_window(title="Cancel", auto_id="3", control_type="Button")
-   |    |    | 
-   |    |    | Button - 'OK'    (L1094, T717, R1159, B741)
-   |    |    | ['OKButton', 'Button24', 'OK']
-   |    |    | child_window(title="OK", auto_id="4", control_type="Button")
-   |    |    | 
-   |    |    | Pane - ''    (L651, T402, R798, B421)
-   |    |    | ['Pane14']
-   |    |    | 
-   |    |    | ComboBox - ''    (L652, T425, R799, B446)
-   |    |    | ['ComboBoxGitHub Desktop2', 'ComboBoxTaskbar2', 'ComboBoxCarsplus-Vehicle-PIckups2', 'ComboBoxCommand Prompt2', 'ComboBoxCommand Prompt - .\\.venv\\Scripts\\python.exe  inspect_carsplus_uia.py --output carsplus_ui_map.txt2', 'ComboBoxCOST 26 27 - Excel2', 'ComboBoxProgram Manager2', 'ComboBoxPICK UP PPSR ALTER PAYMEN...2', 'ComboBoxCarsPlus - Valley Motor Auctions Pty Ltd - v3.43.12', 'ComboBoxTrain Bot CarsPlus - Google Gemini - Google Chrome2', 'ComboBoxSpotify Premium2', 'ComboBoxUsed Vehicle Invoice - 968240.PDF and 11 more pages - Work - Microsoft\u200b Edge2', 'ComboBox2']
-   |    |    |    | 
-   |    |    |    | Static - ''    (L3, T3, R127, B18)
-   |    |    |    | ['Static', 'Static0', 'Static1']
-   |    |    |    | 
-   |    |    |    | Button - 'Open'    (L780, T427, R797, B444)
-   |    |    |    | ['Button25', 'OpenButton2', 'Open2']
-   |    |    |    | child_window(title="Open", auto_id="DropDown", control_type="Button")
-   |    |    | 
-   |    |    | ComboBox - ''    (L1076, T425, R1251, B446)
-   |    |    | ['ComboBoxGitHub Desktop3', 'ComboBoxTaskbar3', 'ComboBoxCarsplus-Vehicle-PIckups3', 'ComboBoxCommand Prompt3', 'ComboBoxCommand Prompt - .\\.venv\\Scripts\\python.exe  inspect_carsplus_uia.py --output carsplus_ui_map.txt3', 'ComboBoxCOST 26 27 - Excel3', 'ComboBoxProgram Manager3', 'ComboBoxPICK UP PPSR ALTER PAYMEN...3', 'ComboBoxCarsPlus - Valley Motor Auctions Pty Ltd - v3.43.13', 'ComboBoxTrain Bot CarsPlus - Google Gemini - Google Chrome3', 'ComboBoxSpotify Premium3', 'ComboBoxUsed Vehicle Invoice - 968240.PDF and 11 more pages - Work - Microsoft\u200b Edge3', 'ComboBox3']
-   |    |    |    | 
-   |    |    |    | Static - ''    (L3, T3, R155, B18)
-   |    |    |    | ['Static2']
-   |    |    |    | 
-   |    |    |    | Button - 'Open'    (L1232, T427, R1249, B444)
-   |    |    |    | ['Button26', 'OpenButton3', 'Open3']
-   |    |    |    | child_window(title="Open", auto_id="DropDown", control_type="Button")
-   |    |    | 
-   |    |    | ComboBox - ''    (L651, T379, R798, B400)
-   |    |    | ['ComboBoxGitHub Desktop4', 'ComboBoxTaskbar4', 'ComboBoxCarsplus-Vehicle-PIckups4', 'ComboBoxCommand Prompt4', 'ComboBoxCommand Prompt - .\\.venv\\Scripts\\python.exe  inspect_carsplus_uia.py --output carsplus_ui_map.txt4', 'ComboBoxCOST 26 27 - Excel4', 'ComboBoxProgram Manager4', 'ComboBoxPICK UP PPSR ALTER PAYMEN...4', 'ComboBoxCarsPlus - Valley Motor Auctions Pty Ltd - v3.43.14', 'ComboBoxTrain Bot CarsPlus - Google Gemini - Google Chrome4', 'ComboBoxSpotify Premium4', 'ComboBoxUsed Vehicle Invoice - 968240.PDF and 11 more pages - Work - Microsoft\u200b Edge4', 'ComboBox4']
-   |    |    |    | 
-   |    |    |    | Static - ''    (L3, T3, R127, B18)
-   |    |    |    | ['Static3']
-   |    |    |    | 
-   |    |    |    | Button - 'Open'    (L779, T381, R796, B398)
-   |    |    |    | ['Button27', 'OpenButton4', 'Open4']
-   |    |    |    | child_window(title="Open", auto_id="DropDown", control_type="Button")
-   |    |    | 
-   |    |    | ComboBox - ''    (L852, T425, R996, B446)
-   |    |    | ['ComboBoxGitHub Desktop5', 'ComboBoxTaskbar5', 'ComboBoxCarsplus-Vehicle-PIckups5', 'ComboBoxCommand Prompt5', 'ComboBoxCommand Prompt - .\\.venv\\Scripts\\python.exe  inspect_carsplus_uia.py --output carsplus_ui_map.txt5', 'ComboBoxCOST 26 27 - Excel5', 'ComboBoxProgram Manager5', 'ComboBoxPICK UP PPSR ALTER PAYMEN...5', 'ComboBoxCarsPlus - Valley Motor Auctions Pty Ltd - v3.43.15', 'ComboBoxTrain Bot CarsPlus - Google Gemini - Google Chrome5', 'ComboBoxSpotify Premium5', 'ComboBoxUsed Vehicle Invoice - 968240.PDF and 11 more pages - Work - Microsoft\u200b Edge5', 'ComboBox5']
-   |    |    |    | 
-   |    |    |    | Edit - ''    (L855, T428, R976, B443)
-   |    |    |    | ['Edit4']
-   |    |    |    | child_window(auto_id="1001", control_type="Edit")
-   |    |    |    | 
-   |    |    |    | Button - 'Open'    (L977, T427, R994, B444)
-   |    |    |    | ['Button28', 'OpenButton5', 'Open5']
-   |    |    |    | child_window(title="Open", auto_id="DropDown", control_type="Button")
-   |    |    | 
-   |    |    | ComboBox - ''    (L852, T380, R996, B401)
-   |    |    | ['ComboBox6']
-   |    |    |    | 
-   |    |    |    | Static - ''    (L3, T3, R124, B18)
-   |    |    |    | ['Static4']
-   |    |    |    | 
-   |    |    |    | Button - 'Open'    (L977, T382, R994, B399)
-   |    |    |    | ['Button29', 'OpenButton6', 'Open6']
-   |    |    |    | child_window(title="Open", auto_id="DropDown", control_type="Button")
-   |    |    | 
-   |    |    | ComboBox - ''    (L1076, T380, R1252, B401)
-   |    |    | ['ComboBox7']
-   |    |    |    | 
-   |    |    |    | Static - ''    (L3, T3, R156, B18)
-   |    |    |    | ['Static5']
-   |    |    |    | 
-   |    |    |    | Button - 'Open'    (L1233, T382, R1250, B399)
-   |    |    |    | ['Button30', 'OpenButton7', 'Open7']
-   |    |    |    | child_window(title="Open", auto_id="DropDown", control_type="Button")
-   |    |    | 
-   |    |    | Pane - '4/12/2026'    (L1077, T402, R1162, B422)
-   |    |    | ['4/12/2026', '4/12/2026Pane', 'Pane15']
-   |    |    | child_window(title="4/12/2026", control_type="Pane")
-   |    |    | 
-   |    |    | Pane - '12:00 AM'    (L1192, T401, R1262, B421)
-   |    |    | ['12:00 AM', '12:00 AMPane', 'Pane16']
-   |    |    | child_window(title="12:00 AM", control_type="Pane")
-   |    |    |    | 
-   |    |    |    | Pane - ''    (L1243, T403, R1261, B420)
-   |    |    |    | ['Pane17']
-   |    |    |    | child_window(auto_id="1000", control_type="Pane")
-   |    |    | 
-   |    |    | TitleBar - ''    (L584, T354, R1352, B376)
-   |    |    | ['TitleBar', 'TitleBar0', 'TitleBar1']
-   |    |    |    | 
-   |    |    |    | Menu - 'System'    (L568, T354, R590, B376)
-   |    |    |    | ['Menu', 'System', 'SystemMenu', 'Menu0', 'Menu1', 'System0', 'System1', 'SystemMenu0', 'SystemMenu1']
-   |    |    |    | child_window(title="System", auto_id="MenuBar", control_type="MenuBar")
-   |    |    |    |    | 
-   |    |    |    |    | MenuItem - 'Document Window'    (L568, T354, R590, B376)
-   |    |    |    |    | ['MenuItem', 'Document Window', 'Document WindowMenuItem', 'MenuItem0', 'MenuItem1']
-   |    |    |    |    | child_window(title="Document Window", control_type="MenuItem")
-   |    |    |    | 
-   |    |    |    | Button - 'Minimize'    (L1250, T356, R1282, B374)
-   |    |    |    | ['Button31', 'Minimize', 'MinimizeButton', 'Minimize0', 'Minimize1', 'MinimizeButton0', 'MinimizeButton1']
-   |    |    |    | child_window(title="Minimize", control_type="Button")
-   |    |    |    | 
-   |    |    |    | Button - 'Maximize'    (L1284, T356, R1316, B374)
-   |    |    |    | ['Button32', 'Maximize', 'MaximizeButton']
-   |    |    |    | child_window(title="Maximize", control_type="Button")
-   |    |    |    | 
-   |    |    |    | Button - 'Close'    (L1318, T356, R1350, B374)
-   |    |    |    | ['Close', 'Button33', 'CloseButton', 'Close0', 'Close1', 'CloseButton0', 'CloseButton1']
-   |    |    |    | child_window(title="Close", control_type="Button")
-   | 
-   | StatusBar - ''    (L0, T1020, R1920, B1040)
-   | ['StatusBar']
-   |    | 
-   |    | Static - ''    (L0, T1022, R1503, B1040)
-   |    | ['Static6']
-   |    | 
-   |    | Static - ''    (L1505, T1022, R1600, B1040)
-   |    | ['Static7']
-   |    | 
-   |    | Static - ''    (L1602, T1022, R1697, B1040)
-   |    | ['Static8']
-   |    | 
-   |    | Static - ''    (L1699, T1022, R1765, B1040)
-   |    | ['Static9']
-   |    | 
-   |    | Static - ''    (L1767, T1022, R1833, B1040)
-   |    | ['Static10']
-   |    | 
-   |    | Static - ''    (L1835, T1022, R1901, B1040)
-   |    | ['Static11']
-   |    | 
-   |    | Static - ''    (L0, T0, R0, B0)
-   |    | ['Static12']
-   |    | 
-   |    | Static - ''    (L0, T0, R0, B0)
-   |    | ['Static13']
-   |    | 
-   |    | Static - ''    (L1904, T1022, R1920, B1040)
-   |    | ['Static14']
-   | 
-   | TitleBar - ''    (L16, T-5, R1920, B23)
-   | ['TitleBar2']
-   |    | 
-   |    | Menu - 'System'    (L0, T0, R22, B22)
-   |    | ['Menu2', 'System2', 'SystemMenu2']
-   |    | child_window(title="System", auto_id="MenuBar", control_type="MenuBar")
-   |    |    | 
-   |    |    | MenuItem - 'System'    (L0, T0, R22, B22)
-   |    |    | ['MenuItem2', 'System3', 'SystemMenuItem']
-   |    |    | child_window(title="System", control_type="MenuItem")
-   |    | 
-   |    | Button - 'Minimize'    (L1779, T8, R1826, B22)
-   |    | ['Button34', 'Minimize2', 'MinimizeButton2']
-   |    | child_window(title="Minimize", control_type="Button")
-   |    | 
-   |    | Button - 'Restore'    (L1826, T8, R1872, B22)
-   |    | ['Restore', 'RestoreButton', 'Button35']
-   |    | child_window(title="Restore", control_type="Button")
-   |    | 
-   |    | Button - 'Close'    (L1872, T8, R1928, B22)
-   |    | ['Close2', 'Button36', 'CloseButton2']
-   |    | child_window(title="Close", control_type="Button")
-   | 
-   | Menu - 'Application'    (L0, T23, R1920, B42)
-   | ['ApplicationMenu', 'Application', 'Menu3']
-   | child_window(title="Application", auto_id="MenuBar", control_type="MenuBar")
-   |    | 
-   |    | MenuItem - 'File'    (L0, T23, R32, B42)
-   |    | ['MenuItem3', 'File', 'FileMenuItem']
-   |    | child_window(title="File", control_type="MenuItem")
-   |    | 
-   |    | MenuItem - 'Daily Jobs'    (L32, T23, R98, B42)
-   |    | ['Daily JobsMenuItem', 'MenuItem4', 'Daily Jobs']
-   |    | child_window(title="Daily Jobs", control_type="MenuItem")
-   |    | 
-   |    | MenuItem - 'Desks'    (L98, T23, R142, B42)
-   |    | ['Desks', 'DesksMenuItem', 'MenuItem5']
-   |    | child_window(title="Desks", control_type="MenuItem")
-   |    | 
-   |    | MenuItem - 'Enquiry'    (L142, T23, R196, B42)
-   |    | ['EnquiryMenuItem', 'MenuItem6', 'Enquiry']
-   |    | child_window(title="Enquiry", control_type="MenuItem")
-   |    | 
-   |    | MenuItem - 'Reports'    (L196, T23, R250, B42)
-   |    | ['MenuItem7', 'Reports', 'ReportsMenuItem']
-   |    | child_window(title="Reports", control_type="MenuItem")
-   |    | 
-   |    | MenuItem - 'Special Jobs'    (L250, T23, R327, B42)
-   |    | ['MenuItem8', 'Special Jobs', 'Special JobsMenuItem']
-   |    | child_window(title="Special Jobs", control_type="MenuItem")
-   |    | 
-   |    | MenuItem - 'View'    (L327, T23, R366, B42)
-   |    | ['View', 'MenuItem9', 'ViewMenuItem']
-   |    | child_window(title="View", control_type="MenuItem")
-   |    | 
-   |    | MenuItem - 'Window'    (L366, T23, R424, B42)
-   |    | ['MenuItem10', 'WindowMenuItem', 'Window']
-   |    | child_window(title="Window", control_type="MenuItem")
-   |    | 
-   |    | MenuItem - 'Help'    (L424, T23, R463, B42)
-   |    | ['MenuItem11', 'HelpMenuItem', 'Help']
-   |    | child_window(title="Help", control_type="MenuItem")
+[Window] 'CarsPlus - Valley Motor Auctions Pty Ltd - v3.43.1' (cls=ThunderRT6MDIForm)
+├── [Pane] '' (cls=ToolbarWndClass, rect=(0, 43, 1920, 71))
+│   └── [ToolBar] '' (cls=ToolbarWindow32, rect=(0, 45, 1920, 71))
+│       ├── [Button] 'Print Reports' (rect=(8, 45, 31, 67))
+│       ├── [Button] 'Print Current Form' (rect=(31, 45, 54, 67))
+│       ├── [Button] 'Cut' (rect=(62, 45, 85, 67))
+│       ├── [Button] 'Copy' (rect=(85, 45, 108, 67))
+│       ├── [Button] 'Paste' (rect=(108, 45, 131, 67))
+│       ├── [Button] 'Undo' (rect=(131, 45, 154, 67))
+│       ├── [Button] 'Find (F2)' (rect=(162, 45, 185, 67))
+│       ├── [Button] 'Related Tasks (F12)' (rect=(185, 45, 208, 67))
+│       ├── [Button] 'Sort Ascending (F5)' (rect=(216, 45, 239, 67))
+│       ├── [Button] 'Sort Descending (F6)' (rect=(239, 45, 262, 67))
+│       ├── [Button] 'Redbook (F9)' (rect=(270, 45, 293, 67))
+│       ├── [Button] 'Send Vehicles to Internet' (rect=(301, 45, 324, 67))
+│       ├── [Button] 'Vehicle Summary' (rect=(340, 45, 363, 67))
+│       ├── [Button] 'Description Comprehensive' (rect=(363, 45, 386, 67))
+│       ├── [Button] 'Account Enquiry' (rect=(394, 45, 417, 67))
+│       └── [Button] 'Vehicle Tracking' (rect=(417, 45, 440, 67))
+├── [Pane] 'Workspace' (cls=MDIClient, id=3244, rect=(0, 71, 1920, 1020))
+│   └── [Window] 'Alter Payment Status - Select' (cls=ThunderRT6FormDC, id=32768, rect=(612, 368, 1308, 722))
+│       ├── [Button] '' (cls=ThunderRT6CommandButton, id=1, rect=(628, 687, 663, 712))
+│       ├── [Group] 'Update status' (cls=ThunderRT6Frame, id=2, rect=(898, 504, 1296, 674))
+│       │   ├── [Edit] '' (cls=ThunderRT6TextBox, id=3, rect=(1170, 528, 1283, 549))
+│       │   ├── [Button] 'Update' (cls=ThunderRT6CommandButton, id=4, rect=(1024, 629, 1115, 650))
+│       │   ├── [ComboBox] '' (cls=ComboBox, rect=(1025, 528, 1110, 549))
+│       │   ├── [ComboBox] '' (cls=ComboBox, rect=(1025, 554, 1110, 575))
+│       │   ├── [ComboBox] '' (cls=ComboBox, rect=(1025, 579, 1110, 600))
+│       │   └── [ComboBox] '' (cls=ComboBox, rect=(1025, 603, 1177, 624))
+│       ├── [Group] 'Customer' (cls=ThunderRT6Frame, id=5, rect=(625, 597, 894, 674))
+│       ├── [Group] 'Vendor' (cls=ThunderRT6Frame, id=6, rect=(625, 504, 894, 590))
+│       ├── [Group] '' (cls=ThunderRT6Frame, id=7, rect=(624, 398, 1171, 451))
+│       │   ├── [Pane] '0' (cls=AfxOleControl42, rect=(633, 425, 727, 444))
+│       │   ├── [Pane] '' (cls=AfxOleControl42, rect=(776, 425, 913, 444))
+│       │   └── [Pane] '' (cls=AfxOleControl42, rect=(954, 424, 1098, 443))
+│       ├── [Button] 'Cancel' (cls=ThunderRT6CommandButton, id=8, rect=(1231, 688, 1296, 712))
+│       ├── [Button] 'OK' (cls=ThunderRT6CommandButton, id=9, rect=(1141, 688, 1206, 712))
+│       ├── [ComboBox] '' (cls=ComboBox, rect=(735, 479, 936, 500))
+│       ├── [Pane] '' (cls=AfxOleControl42, rect=(1007, 479, 1168, 500))
+│       └── [TitleBar] '' (rect=(636, 376, 1300, 398))
+│           ├── [MenuBar] 'System' (id=MenuBar, rect=(620, 376, 642, 398))
+│           ├── [Button] 'Minimize' (rect=(1198, 378, 1230, 396))
+│           ├── [Button] 'Maximize' (rect=(1232, 378, 1264, 396))
+│           └── [Button] 'Close' (rect=(1266, 378, 1298, 396))
+├── [StatusBar] '' (cls=StatusBarWndClass, rect=(0, 1020, 1920, 1040))
+├── [TitleBar] '' (rect=(16, -5, 1920, 23))
+│   ├── [MenuBar] 'System' (id=MenuBar, rect=(0, 0, 22, 22))
+│   ├── [Button] 'Minimize' (rect=(1781, -7, 1828, 23))
+│   ├── [Button] 'Maximize' (rect=(1828, -7, 1874, 23))
+│   └── [Button] 'Close' (rect=(1874, -7, 1921, 23))
+└── [MenuBar] 'Application' (id=MenuBar, rect=(0, 23, 1920, 42))
